@@ -44,7 +44,7 @@ Conflicts only appear where we added Plex hooks. Build, then `git push`.
 | Step | Goal | Status |
 | --- | --- | --- |
 | 0. Foundation | Server layer and Plex provider compile in KE, nothing visible | Done, merged into `feature/plex` |
-| 1. Sign-in | Plex under Settings > Integration, PIN sign-in | Not started |
+| 1. Sign-in | Plex under Settings > Integration, PIN sign-in | Done, merged into `feature/plex` (tested on the TV 2026-11-27) |
 | 2. Play from Plex | Plex copies in the stream list, playback reported to Plex | Not started |
 | 3. Browse libraries | Plex rows on Home, Library, Search | Not started |
 | 4. Watched sync | Watched state both ways | Not started |
@@ -65,6 +65,7 @@ Missing in KE that the server layer imports (resolved in Phase 0, see the log): 
 | Date | Change | NuvioTV files | Notes |
 | --- | --- | --- | --- |
 | 2026-11-27 | Phase 0: server layer and Plex provider | see below | NuvioTV `10ce212e1`, branch `plex/0-foundation` |
+| 2026-11-27 | Phase 1: Plex sign-in under Settings > Integration | see below | NuvioTV `10ce212e1`, branch `plex/1-signin` |
 
 ### Phase 0 details (2026-11-27, NuvioTV `10ce212e1`)
 
@@ -123,3 +124,33 @@ takes two arguments, so the mocks do too. Skipped: Silo tests, `mediabrowser/` t
 
 Build note: KE has a `full` product flavor, so Gradle task names include it, for example
 `:app:compileFullDebugKotlin`, `:app:testFullDebugUnitTest`, `:app:installFullDebug`.
+
+### Phase 1 details (2026-11-27, NuvioTV `10ce212e1`)
+
+New package `ui/screens/settings/plex/` (`com.nuvio.tv.ui.screens.settings.plex`):
+
+- `PlexSignInFlow.kt`: copied unchanged from NuvioTV `ui/screens/settings/PlexSignInFlow.kt` (package line only).
+  It runs the code at plex.tv/link, the server pick, the Plex Home user pick and the PIN.
+- `PlexSettingsViewModel.kt`: from NuvioTV `MediaServersViewModel.kt`, trimmed to Plex. Dropped the password
+  sign-in (Jellyfin/Emby), Silo, and the catalog-metadata and import-watch-state switches; those come back in
+  Phases 3 and 4, when something reads them. It shows only connections whose provider is Plex.
+- `PlexSettingsContent.kt`: the Plex rows (`plexSettingsItems`) and the panels they open (`PlexSettingsPanels`).
+  Replaces NuvioTV's `MediaServersSettingsScreen.kt` and `MediaServerSettingsScreen.kt`, redrawn with KE's
+  settings kit. NuvioTV opened a separate screen per server; here each server's rows sit in the Integration pane
+  (switch with the server name, Libraries, Refresh libraries, Sign in again, Remove server), so no new route or
+  `NuvioNavHost.kt` edit was needed. Libraries use KE's `SettingsChecklistPanel`; Remove asks in a side panel.
+- `PlexSignInPanel.kt`: replaces NuvioTV's `PlexSignInDialog.kt` and the Plex parts of `ServerSignInSteps.kt`,
+  redrawn as a KE `MarqueeSidePanelDialog`. The QR uses KE's `rememberQrCode`.
+
+Hand edits in KE (marked `// Plex:`):
+
+- `ui/screens/settings/TmdbSettingsScreen.kt` (the Integration pane): `rememberPlexSettings()`, the Plex rows
+  after the TMDB rows, the Plex panels after the pane, and the pane subtitle "TMDB · Plex". The plan expected
+  `SettingsNavigation.kt` and `SettingsScreen.kt` edits; neither was needed, because the Integration pane is
+  drawn entirely by `TmdbSettingsContent`.
+
+Strings: 54 more in `res/values/strings_plex.xml`, NuvioTV's wording where it had one; the `plex_settings_*` ones
+are new for KE's layout.
+
+Not copied: `ServerSignInDialog.kt` (address and password, Jellyfin/Emby), the Silo files, and NuvioTV's
+`R.raw.plex_logo` (KE rows use Material icons).
