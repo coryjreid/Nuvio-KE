@@ -10,9 +10,11 @@ or re-port is easy to reason about.
 - NuvioTV is read from a separate checkout as reference only; never edited. It lives next to
   this repo at `../NuvioTV` (github.com/NuvioMedia/NuvioTV, branch `dev`, push set to `DISABLED`).
   Run `git pull` there to see newer Plex changes.
-- Branches: `main` is our working app and always builds; `plex/0-foundation`, `plex/1-signin`,
-  `plex/2-playback`, `plex/3-browse`, `plex/4-sync` are one per porting step, merged into `main`
-  when each works. Details per phase are in [plex-implementation-plan.md](plex-implementation-plan.md).
+- Branches: `main` is our working app and always builds. `feature/plex` collects the whole Plex
+  port: each step gets its own branch (`plex/0-foundation`, `plex/1-signin`, `plex/2-playback`,
+  `plex/3-browse`, `plex/4-sync`) made from `feature/plex` and merged back into it when it works.
+  When all of Plex is done, `feature/plex` is merged into `main` once. (It can't be named just
+  `plex`, because Git can't have a branch `plex` next to branches named `plex/...`.) Details per phase are in [plex-implementation-plan.md](plex-implementation-plan.md).
 
 Taking a new upstream KE release:
 
@@ -41,7 +43,7 @@ Conflicts only appear where we added Plex hooks. Build, then `git push`.
 
 | Step | Goal | Status |
 | --- | --- | --- |
-| 0. Foundation | Server layer and Plex provider compile in KE, nothing visible | Done on `plex/0-foundation` (not merged) |
+| 0. Foundation | Server layer and Plex provider compile in KE, nothing visible | Done, merged into `feature/plex` |
 | 1. Sign-in | Plex under Settings > Integration, PIN sign-in | Not started |
 | 2. Play from Plex | Plex copies in the stream list, playback reported to Plex | Not started |
 | 3. Browse libraries | Plex rows on Home, Library, Search | Not started |

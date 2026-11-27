@@ -167,9 +167,9 @@ These findings change the earlier rough plan, so they come first.
 | 3 | Plex libraries on Home, Library and Search | `plex/3-browse` | ~300 copied, ~12 edits |
 | 4 | Watched state goes both ways between Nuvio and Plex | `plex/4-sync` | ~0 copied, ~10 edits |
 
-Each phase branches from `main` after the previous one is merged, and each one must leave `main`
-building and the app usable. This replaces the branch names in `plex-port.md`
-(`plex/1-playback` … `plex/4-sync`); update that file when this plan is approved.
+Each phase branches from `feature/plex` after the previous one is merged into it, and each one must
+leave `feature/plex` building and the app usable. `feature/plex` is merged into `main` once, when the
+whole port is done (decided 2026-11-27).
 
 ---
 
@@ -177,9 +177,9 @@ building and the app usable. This replaces the branch names in `plex-port.md`
 
 - **Start a phase:**
   ```powershell
-  git switch main
+  git switch feature/plex
   git pull
-  git switch -c plex/0-foundation
+  git switch -c plex/1-signin
   ```
 - **Build often.** After each group of copied files, run:
   ```powershell
@@ -294,7 +294,7 @@ fake Jellyfin servers; delete those cases rather than porting Jellyfin.
 - Install and open the app. Everything should look and behave exactly like before. If the app
   crashes at startup, it's almost always Hilt; `adb logcat` shows the stack trace.
 
-**Done when:** it builds, tests pass, the app runs unchanged. Merge into `main`.
+**Done when:** it builds, tests pass, the app runs unchanged. Merge into `feature/plex`.
 
 ---
 
