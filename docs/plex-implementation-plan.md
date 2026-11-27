@@ -23,7 +23,7 @@ This section is for someone new to Android. Skip it once it feels familiar.
 - **Kotlin** is the language. A file can hold several classes and loose functions. Files in the
   same *package* (the `package com.nuvio.tv.…` line at the top) can see each other's
   `internal` things.
-- **Gradle** is the build tool. `./gradlew assembleDebug` turns the source into an installable
+- **Gradle** is the build tool. `./gradlew assembleFullDebug` turns the source into an installable
   `.apk`. Android Studio runs the same thing when you press Run.
 - **Jetpack Compose** draws the screens. A screen is a function marked `@Composable` that
   describes what should be on screen for a given state; Compose redraws it when that state
@@ -183,15 +183,15 @@ building and the app usable. This replaces the branch names in `plex-port.md`
   ```
 - **Build often.** After each group of copied files, run:
   ```powershell
-  ./gradlew :app:compileDebugKotlin
+  ./gradlew :app:compileFullDebugKotlin
   ```
   This only compiles (faster than building an APK) and shows every error. Fix errors from the top
   of the list down; later errors are often caused by earlier ones.
 - **Run the unit tests** for anything we copied tests for:
   ```powershell
-  ./gradlew :app:testDebugUnitTest --tests "com.nuvio.tv.data.mediaserver.*"
+  ./gradlew :app:testFullDebugUnitTest --tests "com.nuvio.tv.data.mediaserver.*"
   ```
-- **Install on the TV or emulator:** `./gradlew :app:installDebug` (the device must show up in
+- **Install on the TV or emulator:** `./gradlew :app:installFullDebug` (the device must show up in
   `adb devices`). Our app id is `com.nuvio.tv.ke.plex`, so it installs next to normal KE.
 - **Watch the logs** while testing: `adb logcat -s ServerPlayback PlexProvider ServerRepository`
   (the tags NuvioTV logs under). If nothing appears, `adb logcat | Select-String -Pattern Plex`.
@@ -289,7 +289,7 @@ fake Jellyfin servers; delete those cases rather than porting Jellyfin.
 
 ### How to test
 
-- `./gradlew :app:compileDebugKotlin` passes.
+- `./gradlew :app:compileFullDebugKotlin` passes.
 - The copied unit tests pass.
 - Install and open the app. Everything should look and behave exactly like before. If the app
   crashes at startup, it's almost always Hilt; `adb logcat` shows the stack trace.
@@ -375,6 +375,10 @@ transcodes.
 
 This is the hardest phase because it touches KE's core screens. Do it in three slices and build
 and test after each.
+
+Deferred from Phase 0: two `ServerPlaybackTest` cases (`catalogMetadataListsServerFilesFirst`,
+`autoplayCanChooseServerCandidates`) need KE's `StreamAutoPlaySelector` to accept `preferredNames` and
+`selectedPlugins`. Restore them from NuvioTV when the autoplay changes land.
 
 ### Slice A: Plex copies appear in the stream list
 
@@ -553,7 +557,9 @@ in Plex elsewhere show as watched in Nuvio.
 
 **Branch:** `plex/4-sync`
 
-Nothing new to copy (`ServerWatched.kt` and `ServerUserStateProjection.kt` came in Phase 0).
+Copy `data/mediaserver/ServerUserStateProjection.kt` and its test now (deferred from Phase 0: it needs
+`WatchProgressRepository.saveProgressBatch` and profile-aware `WatchedItemsPreferences` reads that KE lacks;
+add those or adapt the file to KE's APIs). `ServerWatched.kt` came in Phase 0.
 
 ### Files to edit in KE
 

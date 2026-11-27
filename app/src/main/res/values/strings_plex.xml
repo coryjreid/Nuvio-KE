@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plex: strings used by the media server layer, copied (English only) from NuvioTV res/values/strings_servers.xml. -->
+<resources>
+    <string name="servers_error_failed">Could not connect to the server.</string>
+    <string name="servers_error_forbidden">This user does not have access.</string>
+    <string name="servers_failure_auth">Sign in to this server again in Settings.</string>
+    <string name="servers_failure_incomplete">Still checking this server\'s library. Try again in a moment.</string>
+    <string name="servers_failure_not_found">This item is no longer available on the server.</string>
+    <string name="servers_failure_remote_playback">Plex only allows playback from this server away from its home network with Plex Pass or a Remote Watch Pass.</string>
+    <string name="servers_failure_unreachable">The server is unavailable.</string>
+    <string name="servers_failure_unsupported">The server doesn\'t support this item.</string>
+    <string name="servers_play_method_direct_play">Direct play</string>
+    <string name="servers_play_method_direct_stream">Direct stream</string>
+    <string name="servers_play_method_transcode">Transcoding</string>
+    <string name="servers_playback_failed">Could not start playback from the server.</string>
+    <string name="servers_resume_row">Continue watching</string>
+    <string name="servers_watched_failed">Could not update watched state on the server.</string>
+</resources>

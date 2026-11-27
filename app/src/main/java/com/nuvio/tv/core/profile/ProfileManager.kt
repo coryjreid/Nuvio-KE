@@ -23,7 +23,9 @@ import javax.inject.Singleton
 class ProfileManager @Inject constructor(
     private val profileDataStore: ProfileDataStore,
     private val factory: ProfileDataStoreFactory,
-    @param:ApplicationContext private val context: Context
+    @param:ApplicationContext private val context: Context,
+    // Plex: stores holding per-profile sign-ins (the Plex server list); wiped when a profile is deleted.
+    private val credentialStores: Set<@JvmSuppressWildcards ProfileScopedCredentialStore> = emptySet()
 ) {
     companion object {
         const val MAX_PROFILES = 6
@@ -123,6 +125,7 @@ class ProfileManager @Inject constructor(
     suspend fun deleteProfile(id: Int): Boolean {
         if (id == 1) return false
         if (profiles.value.none { it.id == id }) return false
+        credentialStores.forEach { store -> store.removeProfile(id) } // Plex: forget this profile's Plex sign-in
         deleteProfileData(id)
         profileDataStore.deleteProfile(id)
         return true
