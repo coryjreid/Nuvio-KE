@@ -99,14 +99,14 @@ android {
     ndkVersion = "29.0.14206865"
 
     defaultConfig {
-        // KE = Kamal Edition: distinct applicationId so fork builds install side-by-side with the
-        // legacy com.nuvio.tv.test copy (old signing chain, family fallback) and the Play Store app.
-        applicationId = "com.nuvio.tv.ke"
+        // Our fork (coryjreid/Nuvio-KE): own applicationId so it installs beside upstream KE. This also
+        // turns off KE's built-in update check, which only runs for com.nuvio.tv.ke (UpdateRelease.kt).
+        applicationId = "com.nuvio.tv.ke.plex"
         minSdk = 24
         targetSdk = 36
         versionCode = 1442
         versionName = "1.2.2"
-        resValue("string", "app_name", "Nuvio KE")
+        resValue("string", "app_name", "Nuvio KE Plex")
         // JUnit4 instrumented tests (Spec 55 C5: StripListRowFocusTest); AGP sets no runner by default.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
