@@ -44,7 +44,7 @@ Conflicts only appear where we added Plex hooks. Build, then `git push`.
 | Step | Goal | Status |
 | --- | --- | --- |
 | 0. Foundation | Server layer and Plex provider compile in KE, nothing visible | Done, merged into `feature/plex` |
-| 1. Sign-in | Plex under Settings > Integration, PIN sign-in | Built on `plex/1-signin`, waiting for on-TV testing |
+| 1. Sign-in | Plex under Settings > Integration, PIN sign-in | Done, merged into `feature/plex` (tested on the TV 2026-11-27) |
 | 2. Play from Plex | Plex copies in the stream list, playback reported to Plex | Not started |
 | 3. Browse libraries | Plex rows on Home, Library, Search | Not started |
 | 4. Watched sync | Watched state both ways | Not started |
