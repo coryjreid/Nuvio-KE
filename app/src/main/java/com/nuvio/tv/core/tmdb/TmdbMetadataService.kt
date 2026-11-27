@@ -82,6 +82,12 @@ class TmdbMetadataService(
     private val entityRailCache = ConcurrentHashMap<String, TmdbEntityRailPageResult>()
     private val entityBrowseCache = ConcurrentHashMap<String, TmdbEntityBrowseData>()
 
+    // Plex: copied from NuvioTV; the server matcher compares Plex titles against the original title.
+    fun cachedOriginalTitle(tmdbId: String, contentType: ContentType): String? {
+        val prefix = "$tmdbId:${contentType.name}:"
+        return enrichmentCache.entries.firstOrNull { it.key.startsWith(prefix) }?.value?.originalTitle
+    }
+
     suspend fun fetchEnrichment(
         tmdbId: String,
         contentType: ContentType,

@@ -1,6 +1,7 @@
 package com.nuvio.tv.domain.model
 
 import androidx.compose.runtime.Immutable
+import com.nuvio.tv.data.mediaserver.ServerPlaybackTarget // Plex:
 
 /**
  * Represents a stream source from a Stremio addon
@@ -26,7 +27,9 @@ data class Stream(
     /** The stream's own subtitles (Stremio `stream.subtitles`), http(s) urls only; labelled with this stream's addon. */
     val subtitles: List<Subtitle> = emptyList(),
     /** AIOStreams' structured release data (X1); null for every other addon. */
-    val streamData: AioStreamData? = null
+    val streamData: AioStreamData? = null,
+    // Plex: set when this stream is a copy on a signed-in media server (Plex) instead of an addon link.
+    val serverTarget: ServerPlaybackTarget? = null
 ) {
     /**
      * Returns the primary stream source URL
@@ -126,6 +129,7 @@ data class Stream(
             resolve.stream?.raw?.filename ?: resolve.infoHash
         }
         if (playableUrl != null) return "$addonName|$playableUrl"
+        serverTarget?.let { return "$addonName|${it.key()}" } // Plex: server copies have no url
         return "$addonName|${name}:${title}:${description?.hashCode() ?: 0}"
     }
 
@@ -138,7 +142,7 @@ data class Stream(
     fun stableKey(occurrence: Int = 0): String = buildString {
         append(addonName)
         append('\u0000')
-        append(url ?: infoHash ?: clientResolve?.infoHash ?: ytId ?: externalUrl ?: "")
+        append(url ?: infoHash ?: clientResolve?.infoHash ?: ytId ?: externalUrl ?: serverTarget?.key() ?: "") // Plex: serverTarget
         append('\u0000')
         append(getEffectiveFileIdx() ?: "")
         append('\u0000')

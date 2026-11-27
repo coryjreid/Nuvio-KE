@@ -14,6 +14,8 @@ import com.nuvio.tv.data.remote.api.TheIntroDbApi
 import com.nuvio.tv.core.tmdb.TmdbNoKeyInterceptor
 import com.nuvio.tv.data.remote.api.TmdbApi
 import com.nuvio.tv.LocaleCache
+import com.nuvio.tv.data.mediaserver.plex.PlexArtworkInterceptor // Plex:
+import com.nuvio.tv.data.mediaserver.plex.PlexArtworkSigner // Plex:
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -558,7 +560,10 @@ object NetworkModule {
     @Provides
     @Singleton
     @Image
-    fun provideImageOkHttpClient(): OkHttpClient {
+    fun provideImageOkHttpClient(
+        // Plex: lazy so the server list is only read when a Plex picture is actually loaded.
+        plexArtworkSigner: dagger.Lazy<PlexArtworkSigner>? = null
+    ): OkHttpClient {
         val imageDispatcher = Dispatcher().apply {
             maxRequests = 32
             maxRequestsPerHost = 16
@@ -569,6 +574,8 @@ object NetworkModule {
             .connectTimeout(4, TimeUnit.SECONDS)
             .readTimeout(5, TimeUnit.SECONDS)
             .callTimeout(12, TimeUnit.SECONDS)
+            // Plex: point saved Plex artwork links at the server's current address.
+            .addInterceptor(PlexArtworkInterceptor { plexArtworkSigner?.get() })
             .addInterceptor { chain ->
                 try {
                     chain.proceed(chain.request())
@@ -581,6 +588,8 @@ object NetworkModule {
             .followRedirects(true)
             .followSslRedirects(true)
             .addNetworkInterceptor(AccessHeaderInterceptor)
+            // Plex: add the Plex token to artwork requests going to that Plex server only.
+            .addNetworkInterceptor(PlexArtworkInterceptor.Token { plexArtworkSigner?.get() })
             .build()
     }
 
