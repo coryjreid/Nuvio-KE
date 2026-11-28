@@ -146,7 +146,10 @@ internal fun PlayerRuntimeController.tryServerFallback(): Boolean {
         if (session == null) {
             _uiState.update {
                 it.copy(
-                    error = context.getString(R.string.servers_playback_failed),
+                    error = playbackFailure(
+                        cause = com.nuvio.tv.core.stream.FailureCause.UNKNOWN,
+                        message = context.getString(R.string.servers_playback_failed)
+                    ),
                     isBuffering = false,
                     showLoadingOverlay = false,
                     showPauseOverlay = false
