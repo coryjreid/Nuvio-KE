@@ -243,7 +243,10 @@ class PlexProvider internal constructor(
                 burnSubtitles = request.subtitleStreamIndex != null,
                 directStream = request.capabilities.allowDirectStream // Plex:
             )
-            val decision = decide(session, query)
+            // Plex: a full conversion (after the player failed the file) asks for H.264 only; offered HEVC, Plex
+            // re-encodes an HEVC 10-bit file to HEVC 10-bit, which the same decoder refuses again.
+            val profileExtra = if (request.capabilities.allowDirectStream) PROFILE_EXTRA else PROFILE_EXTRA_H264
+            val decision = decide(session, query, profileExtra)
             val decided = decision.metadata.firstOrNull()?.media?.firstOrNull()?.parts?.firstOrNull()?.streams.orEmpty()
             val video = decided.filter { it.streamType == STREAM_VIDEO }
             val method = if (video.isNotEmpty() && video.all { it.decision == "copy" }) {
@@ -255,7 +258,7 @@ class PlexProvider internal constructor(
                 target = target,
                 mediaSourceId = part.id.toString(),
                 url = buildUrl(session.connection.address, TRANSCODE_START_PATH, query),
-                headers = headers + (PROFILE_EXTRA_HEADER to PROFILE_EXTRA),
+                headers = headers + (PROFILE_EXTRA_HEADER to profileExtra),
                 subtitles = externalSubtitles(session, part),
                 playSessionId = playSession,
                 playMethod = method,
@@ -290,7 +293,7 @@ class PlexProvider internal constructor(
         }
     }
 
-    private suspend fun decide(session: ServerSession, query: Map<String, String?>): MediaContainerWire {
+    private suspend fun decide(session: ServerSession, query: Map<String, String?>, profileExtra: String): MediaContainerWire {
         val reply = try {
             client.execute(
                 "GET",
@@ -298,7 +301,7 @@ class PlexProvider internal constructor(
                 TRANSCODE_DECISION_PATH,
                 session.token,
                 query,
-                extraHeaders = mapOf(PROFILE_EXTRA_HEADER to PROFILE_EXTRA)
+                extraHeaders = mapOf(PROFILE_EXTRA_HEADER to profileExtra)
             )
         } catch (error: ServerException) {
             if (error.failure == ServerFailure.FORBIDDEN) throw ServerException(ServerFailure.REMOTE_PLAYBACK_BLOCKED)
@@ -509,11 +512,18 @@ class PlexProvider internal constructor(
         const val SESSION_HEADER = "X-Plex-Session-Identifier"
         const val PROFILE_EXTRA_HEADER = "X-Plex-Client-Profile-Extra"
 
-        /** What the player takes from a Plex conversion: HLS in MPEG-TS with H.264 or HEVC, and the common audio codecs. */
-        const val PROFILE_EXTRA =
-            "add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mpegts&videoCodec=h264,hevc&audioCodec=aac,ac3,eac3,mp3&replace=true)" +
-                "+add-transcode-target-audio-codec(type=videoProfile&context=streaming&protocol=hls&audioCodec=ac3,eac3)" +
+        // Plex: declared before the two profiles that append it (a const read before its own line is uninitialized).
+        private const val PROFILE_EXTRA_REST =
+            "+add-transcode-target-audio-codec(type=videoProfile&context=streaming&protocol=hls&audioCodec=ac3,eac3)" +
                 "+add-direct-play-profile(type=videoProfile&container=mkv,mp4,mov,ts,avi,webm&videoCodec=*&audioCodec=*)"
+
+        /** What the player takes from a Plex conversion: HLS in MPEG-TS with H.264 or HEVC, and the common audio codecs. */
+        const val PROFILE_EXTRA = "add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mpegts" +
+            "&videoCodec=h264,hevc&audioCodec=aac,ac3,eac3,mp3&replace=true)" + PROFILE_EXTRA_REST
+
+        /** Plex: the same, converting the video to H.264 only (the full-transcode fallback). */
+        const val PROFILE_EXTRA_H264 = "add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mpegts" +
+            "&videoCodec=h264&audioCodec=aac,ac3,eac3,mp3&replace=true)" + PROFILE_EXTRA_REST
         const val DECISION_FAILED_FROM = 2000
         const val PLAY_EXPIRY_MS = 6 * 60 * 60_000L
         const val ITEM_TTL_MS = 30_000L

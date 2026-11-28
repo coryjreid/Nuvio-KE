@@ -318,6 +318,10 @@ class PlexProviderTest {
         assertEquals(ServerPlayMethod.TRANSCODE, playback.playMethod)
         assertEquals("0", http.requests("/video/:/transcode/universal/decision").single().url.queryParameter("directStream"))
         assertTrue(playback.url.contains("directStream=0"))
+        val profile = http.requests("/video/:/transcode/universal/decision").single().header("X-Plex-Client-Profile-Extra")
+        assertTrue(profile.orEmpty().contains("videoCodec=h264&"))
+        assertTrue(!profile.orEmpty().contains("hevc"))
+        assertEquals(profile, playback.headers["X-Plex-Client-Profile-Extra"])
     }
 
     @Test
