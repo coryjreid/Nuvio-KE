@@ -50,6 +50,10 @@ class SubtitleRepositoryImpl @Inject constructor(
         onProgress: ((completed: Int, total: Int, addonName: String?) -> Unit)?,
         onSubtitlesEmitted: ((List<Subtitle>) -> Unit)?
     ): List<Subtitle> = withContext(Dispatchers.IO) {
+        // Plex: subtitle addons don't know server-only ids; Plex's own subtitles come with the stream.
+        if (com.nuvio.tv.data.mediaserver.ServerItemRef.isServerId(id) ||
+            com.nuvio.tv.data.mediaserver.ServerItemRef.isServerId(videoId)
+        ) return@withContext emptyList()
         val requestType = canonicalSubtitleType(type)
         val startedAtMs = System.currentTimeMillis()
         Log.d(TAG, "Fetching subtitles for type=$requestType, id=$id, videoId=$videoId, imdbId=$imdbId")

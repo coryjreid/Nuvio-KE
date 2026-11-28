@@ -80,7 +80,8 @@ class HomeViewModel @Inject constructor(
     internal val prefetchSelectionSupplier: com.nuvio.tv.core.stream.PrefetchSelectionSupplier,
     internal val homeRefreshSignal: com.nuvio.tv.core.util.HomeRefreshSignal,
     val posterOptions: com.nuvio.tv.ui.components.posteroptions.PosterOptionsController,
-    activeRatingCap: com.nuvio.tv.core.profile.ActiveRatingCap
+    activeRatingCap: com.nuvio.tv.core.profile.ActiveRatingCap,
+    internal val serverCatalog: com.nuvio.tv.data.mediaserver.ServerCatalog // Plex: server libraries as rows
 ) : ViewModel() {
     companion object {
         internal const val TAG = "HomeViewModel"

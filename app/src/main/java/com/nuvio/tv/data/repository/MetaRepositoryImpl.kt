@@ -5,6 +5,10 @@ import android.util.Log
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.network.sanitizedFetchMessage
 import com.nuvio.tv.data.mapper.toDomain
+import com.nuvio.tv.data.mediaserver.ServerCatalog // Plex:
+import com.nuvio.tv.data.mediaserver.ServerItemRef // Plex:
+import com.nuvio.tv.data.mediaserver.messageRes // Plex:
+import com.nuvio.tv.data.mediaserver.serverFailure // Plex:
 import com.nuvio.tv.data.remote.api.AddonApi
 import com.nuvio.tv.domain.model.Addon
 import com.nuvio.tv.domain.model.Meta
@@ -19,7 +23,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -36,7 +42,10 @@ class MetaRepositoryImpl @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val api: AddonApi,
     private val addonRepository: AddonRepository,
-    private val healthStore: AddonHealthStore
+    private val healthStore: AddonHealthStore,
+    // Plex: details of server-only items (ids "srv1:..."). Lazy and nullable so the
+    // existing tests that build this class with four arguments still compile.
+    private val serverCatalog: dagger.Lazy<ServerCatalog>? = null
 ) : MetaRepository {
     companion object {
         private const val TAG = "MetaRepository"
@@ -170,6 +179,8 @@ class MetaRepositoryImpl @Inject constructor(
     private val metaMissCache = BoundedMetaCache<String, Long>(
         maxEntries = 300, ttlMs = 5 * 60 * 1000L, now = { nowMs() }
     )
+    // Plex: details of server items, keyed by the server id; short-lived (NuvioTV: 60 s).
+    private val serverMetaCache = BoundedMetaCache<String, Meta>(ttlMs = 60_000L, now = { nowMs() })
 
     /**
      * Minimal thread-safe LRU with per-entry TTL. Access-ordered so hot titles
@@ -242,6 +253,16 @@ class MetaRepositoryImpl @Inject constructor(
         type: String,
         id: String
     ): Flow<NetworkResult<Meta>> = flow {
+        // Plex: a server item's details come from its server; any other title opened from a
+        // server row is looked up in the addons like a normal title.
+        ServerItemRef.parse(id)?.let { ref ->
+            emitAll(serverMeta(ref))
+            return@flow
+        }
+        if (ServerCatalog.isServerAddon(addonBaseUrl)) {
+            emitAll(getMetaFromAllAddons(type, id))
+            return@flow
+        }
         val requestedType = type.trim()
         val inferredType = inferCanonicalType(requestedType, id)
 
@@ -328,6 +349,10 @@ class MetaRepositoryImpl @Inject constructor(
         id: String,
         sourceAddonBaseUrl: String?
     ): Flow<NetworkResult<Meta>> = flow {
+        ServerItemRef.parse(id)?.let { ref -> // Plex:
+            emitAll(serverMeta(ref))
+            return@flow
+        }
         val cacheKey = metaLookupCacheKey(type, id)
         addonMetaCache.serveCached(cacheKey, refreshIf = { findAddonByBaseUrl(it.sourceBaseUrl) != null })?.let { meta ->
             emit(NetworkResult.Success(meta))
@@ -477,6 +502,10 @@ class MetaRepositoryImpl @Inject constructor(
         type: String,
         id: String
     ): Flow<NetworkResult<Meta>> = flow {
+        ServerItemRef.parse(id)?.let { ref -> // Plex:
+            emitAll(serverMeta(ref))
+            return@flow
+        }
         val cacheKey = metaLookupCacheKey(type, id)
         primaryAddonMetaCache.serveCached(cacheKey, refreshIf = ::isStillPrimarySource)?.let { meta ->
             emit(NetworkResult.Success(meta))
@@ -718,12 +747,40 @@ class MetaRepositoryImpl @Inject constructor(
         addonMetaCache.clear()
         primaryAddonMetaCache.clear()
         metaMissCache.clear()
+        serverMetaCache.clear() // Plex:
         inFlightMeta.clear()
         inFlightAddonMeta.clear()
         inFlightPrimaryMeta.clear()
     }
 
+    // Plex: from NuvioTV MetaRepositoryImpl.serverMeta.
+    private fun serverMeta(ref: ServerItemRef): Flow<NetworkResult<Meta>> = flow {
+        val key = ref.encode()
+        serverMetaCache[key]?.let { cached ->
+            emit(NetworkResult.Success(cached))
+            return@flow
+        }
+        emit(NetworkResult.Loading)
+        val catalog = serverCatalog?.get()
+        if (catalog == null) {
+            emit(NetworkResult.Error(context.getString(R.string.error_meta_not_found), NetworkResult.META_NOT_FOUND_CODE))
+            return@flow
+        }
+        val meta = try {
+            catalog.details(ref).meta
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w(TAG, "Server details failed: ${error.serverFailure()}")
+            emit(NetworkResult.Error(context.getString(error.serverFailure().messageRes())))
+            return@flow
+        }
+        serverMetaCache[key] = meta
+        emit(NetworkResult.Success(meta))
+    }
+
     override fun getCachedMeta(type: String, id: String): Meta? {
+        if (ServerItemRef.isServerId(id)) return serverMetaCache[id] // Plex:
         val cacheKey = metaLookupCacheKey(type, id)
         // A stale entry still serves the focus backdrop prefetch; only reads that
         // stand in for a fetch start a refresh.

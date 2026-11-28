@@ -45,6 +45,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.tv.material3.Text
 import com.nuvio.tv.LocalContentFocusRequester
 import com.nuvio.tv.R
+import com.nuvio.tv.data.mediaserver.messageRes // Plex:
 import com.nuvio.tv.domain.model.LibraryEntry
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.ui.components.marquee.FACT_SEPARATOR
@@ -84,13 +85,21 @@ import java.time.ZonedDateTime
 @Composable
 fun LibraryScreen(
     viewModel: LibraryViewModel = hiltViewModel(),
-    onNavigateToDetail: (String, String, String?) -> Unit
+    onNavigateToDetail: (String, String, String?) -> Unit,
+    // Plex: a Plex shelf's See all opens the whole library (catalogId, addonId, type).
+    onNavigateToServerCatalog: (String, String, String) -> Unit = { _, _, _ -> }
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
     val listState = rememberLazyListState()
     val shelfRows = remember(uiState.shelves, context) { libraryShelfRows(context, uiState.shelves) }
     val isHistory = uiState.isHistory
+    // Plex: the Plex tab's shelves load when it is shown; the skeleton shows until they arrive.
+    val isPlex = uiState.isPlex
+    val serverShelves by viewModel.serverShelves.collectAsState()
+    LaunchedEffect(isPlex) { if (isPlex) viewModel.loadServerShelves() }
+    val plexRows = remember(serverShelves) { libraryServerRows(serverShelves.orEmpty()) }
+    val isLoading = uiState.isLoading || (isPlex && serverShelves == null)
     // Grouped here against today (read per composition), so a resident Library regroups when it
     // shows again on another day.
     val zone = ZoneId.systemDefault()
@@ -107,7 +116,11 @@ fun LibraryScreen(
         } else emptyList()
     }
     // The band shows the shelves, or History's rows (stage 7) on the History tab.
-    val bandRows = if (isHistory) historyRows else shelfRows
+    val bandRows = when {
+        isHistory -> historyRows
+        isPlex -> plexRows // Plex:
+        else -> shelfRows
+    }
     // Back from Details: the band restores the saved card; nothing else takes focus first.
     val restoring = remember { mutableStateOf(viewModel.hasSavedFocus) }
     val endRestore = {
@@ -164,11 +177,11 @@ fun LibraryScreen(
     val restoreGridCell = viewModel.savedFocusItemIndex.takeIf {
         restoring.value && viewModel.savedFocusRowKey == LIBRARY_GRID_KEY
     }
-    LaunchedEffect(uiState.isLoading, showsGrid, firstShelfKey, restoreRow) {
+    LaunchedEffect(isLoading, showsGrid, firstShelfKey, restoreRow) {
         if (initialFocusDone) return@LaunchedEffect
         val gridSize = grid.grid.items.size
         when {
-            uiState.isLoading -> {
+            isLoading -> {
                 selectedTabRequester.requestFocusAfterFrames()
                 return@LaunchedEffect
             }
@@ -245,8 +258,8 @@ fun LibraryScreen(
     val marquee = NuvioTheme.marquee
     val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
     val bandSpec = rememberMarqueeBandBringIntoViewSpec(listState, geometry.bandBottomInset)
-    val showShelves = !uiState.isLoading && !showsGrid && band.rows.isNotEmpty()
-    val hasGridCards = !uiState.isLoading && showsGrid && gridContent.grid.items.isNotEmpty()
+    val showShelves = !isLoading && !showsGrid && band.rows.isNotEmpty()
+    val hasGridCards = !isLoading && showsGrid && gridContent.grid.items.isNotEmpty()
     val seeAllTitle = uiState.seeAllShelfKey?.let { key -> shelfRows.firstOrNull { it.row.key == key }?.row?.title }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -260,7 +273,7 @@ fun LibraryScreen(
             )
         }
         when {
-            uiState.isLoading -> MarqueeHomeSkeleton(landscape = useLandscapePosters, compact = true)
+            isLoading -> MarqueeHomeSkeleton(landscape = useLandscapePosters, compact = true)
             showsGrid && !hasGridCards -> MarqueeMessage(
                 eyebrow = stringResource(R.string.nav_library),
                 title = stringResource(R.string.library_filter_empty_title),
@@ -278,6 +291,20 @@ fun LibraryScreen(
                         stringResource(uiState.selectedSortOption.labelResId)
                     ).joinToString(FACT_SEPARATOR),
                     modifier = Modifier.padding(start = NuvioTheme.layout.tvSafeHorizontal, top = geometry.gridRowTitleTop)
+                )
+            }
+            // Plex: no library loaded (every one failed, or none has titles); focus stays on the tab.
+            band.rows.isEmpty() && isPlex -> {
+                val failure = serverShelves.orEmpty().allFailedWith()
+                MarqueeMessage(
+                    eyebrow = stringResource(R.string.library_tab_plex),
+                    title = stringResource(
+                        if (failure != null) R.string.library_plex_failed_title else R.string.library_plex_empty_title
+                    ),
+                    body = AnnotatedString(
+                        if (failure != null) stringResource(failure.messageRes())
+                        else stringResource(R.string.library_plex_empty_body)
+                    )
                 )
             }
             // Nothing watched yet (stage 10); focus stays on the tab.
@@ -351,7 +378,17 @@ fun LibraryScreen(
                         accent = hero.accent,
                         isItemWatched = isItemWatched,
                         defaultBringIntoViewSpec = defaultBringIntoViewSpec,
-                        onSeeAll = grid.openSeeAll.takeUnless { isHistory },
+                        onSeeAll = when {
+                            isHistory -> null
+                            // Plex: See all opens the whole Plex library, not the library grid.
+                            isPlex -> { rowKey: String ->
+                                serverShelves?.firstOrNull { it.key == rowKey }?.row?.let { row ->
+                                    onNavigateToServerCatalog(row.catalogId, row.addonId, row.apiType)
+                                }
+                                Unit
+                            }
+                            else -> grid.openSeeAll
+                        },
                         cardCaptions = isHistory
                     )
                 }
@@ -519,6 +556,7 @@ private fun LibraryTabRow(
 private fun libraryTabLabel(key: String): String = when (key) {
     LibraryTypeTab.ALL_KEY -> stringResource(R.string.library_type_all)
     LibraryTypeTab.HISTORY_KEY -> stringResource(R.string.library_tab_history)
+    LibraryTypeTab.PLEX_KEY -> stringResource(R.string.library_tab_plex) // Plex:
     "movie" -> stringResource(R.string.type_movies)
     "series", "tv" -> stringResource(R.string.type_series_plural)
     else -> formatAddonTypeLabel(key)

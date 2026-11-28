@@ -43,7 +43,10 @@ class DiscoverViewModel @Inject constructor(
     private val watchProgressRepository: WatchProgressRepository,
     private val watchedSeriesStateHolder: WatchedSeriesStateHolder,
     val posterOptions: PosterOptionsController,
-    savedStateHandle: SavedStateHandle
+    savedStateHandle: SavedStateHandle,
+    // Plex: server libraries can be browsed in Discover. Nullable so the existing tests that
+    // build this view model still compile.
+    private val serverCatalog: com.nuvio.tv.data.mediaserver.ServerCatalog? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DiscoverUiState())
@@ -128,7 +131,8 @@ class DiscoverViewModel @Inject constructor(
         if (_uiState.value.discoverLocation == DiscoverLocation.OFF) return
         _uiState.update { it.copy(discoverLoading = true) }
         val addons = try {
-            addonRepository.getInstalledAddons().first().enabledAddons()
+            addonRepository.getInstalledAddons().first().enabledAddons() +
+                serverCatalog?.searchAddons?.first().orEmpty() // Plex:
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

@@ -6,6 +6,10 @@ import com.nuvio.tv.core.auth.AuthManager
 import com.nuvio.tv.core.util.extractReleaseYear
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
 import com.nuvio.tv.data.local.LibraryPreferences
+import com.nuvio.tv.data.mediaserver.ServerCatalog // Plex:
+import com.nuvio.tv.data.mediaserver.ServerLibraryRef // Plex:
+import com.nuvio.tv.data.mediaserver.ServerRepository // Plex:
+import com.nuvio.tv.data.mediaserver.serverFailure // Plex:
 import com.nuvio.tv.domain.model.AuthState
 import com.nuvio.tv.domain.model.LibraryEntry
 import com.nuvio.tv.domain.model.MetaPreview
@@ -13,12 +17,18 @@ import com.nuvio.tv.domain.model.PosterShape
 import com.nuvio.tv.domain.repository.LibraryRepository
 import com.nuvio.tv.ui.screens.home.HeroBackdropState
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import com.nuvio.tv.R
@@ -94,8 +104,13 @@ data class LibraryUiState(
     val isSyncingEmpty: Boolean = true,
     /** The watched movie set has arrived (it comes debounced): until then the shelves would
      *  file every title under Not watched yet and reshuffle a moment later. */
-    val watchedMoviesLoaded: Boolean = false
+    val watchedMoviesLoaded: Boolean = false,
+    /** Plex: a server is signed in with at least one library chosen, so the Plex tab shows. */
+    val hasServers: Boolean = false
 ) {
+    /** Plex: the Plex tab is shown; its shelves come from [LibraryViewModel.serverShelves]. */
+    val isPlex: Boolean get() = activeTypeKey == LibraryTypeTab.PLEX_KEY
+
     /** The hero's watch fact can be told: the history and the counts have arrived (no "Not watched" flash). */
     val watchFactLoaded: Boolean get() = historyLoaded && watchCounts != null
 
@@ -103,14 +118,18 @@ data class LibraryUiState(
     val isHistory: Boolean get() = activeTypeKey == LibraryTypeTab.HISTORY_KEY
 
     /** The skeleton shows (stage 11); History waits for its own data only. */
-    val isLoading: Boolean get() = if (isHistory) !historyLoaded else isSyncingEmpty || !watchedMoviesLoaded
+    val isLoading: Boolean get() = when {
+        isHistory -> !historyLoaded
+        isPlex -> false // Plex: the screen shows the skeleton until the server shelves load.
+        else -> isSyncingEmpty || !watchedMoviesLoaded
+    }
 
     /** Any filter or sort choice other than the shelves' own (Added, newest first): the grid shows. */
     val hasFilterChoice: Boolean get() = selectedGenre != null || selectedYear != null ||
         selectedWatchedFilter != LibraryWatchedFilter.ALL || selectedSortOption != LibrarySortOption.ADDED_DESC
 
     /** The grid replaces the shelves (stage 6): a filter choice, or a See all tile. Never on History. */
-    val showsGrid: Boolean get() = !isHistory && (hasFilterChoice || seeAllShelfKey != null)
+    val showsGrid: Boolean get() = !isHistory && !isPlex && (hasFilterChoice || seeAllShelfKey != null) // Plex: no grid
 
     /** What the grid lists: a change starts it at the top. Every input of [visibleItems]' choice. */
     val gridQueryKey: List<Any?>
@@ -128,7 +147,9 @@ class LibraryViewModel @Inject constructor(
     private val watchedSeriesStateHolder: com.nuvio.tv.data.local.WatchedSeriesStateHolder,
     private val continueWatchingSettings: com.nuvio.tv.data.local.ContinueWatchingSettingsDataStore,
     private val watchCountDataStore: com.nuvio.tv.data.local.WatchCountDataStore,
-    val posterOptions: com.nuvio.tv.ui.components.posteroptions.PosterOptionsController
+    val posterOptions: com.nuvio.tv.ui.components.posteroptions.PosterOptionsController,
+    private val serverCatalog: ServerCatalog, // Plex: the Plex tab's shelves
+    private val serverRepository: ServerRepository // Plex:
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(LibraryUiState())
@@ -143,7 +164,20 @@ class LibraryViewModel @Inject constructor(
     var savedRowScrollPositions: Map<String, Int> = emptyMap()
     var hasSavedFocus: Boolean = false
 
+    // Plex: the Plex tab's shelves, one per chosen library (first page each); null while loading.
+    private val _serverShelves = MutableStateFlow<List<LibraryServerShelf>?>(null)
+    val serverShelves: StateFlow<List<LibraryServerShelf>?> = _serverShelves.asStateFlow()
+    private var serverLoadJob: Job? = null
+    private var serverLoadedRevision: Int? = null
+
     init {
+        // Plex: the tab shows while a server with libraries is signed in.
+        viewModelScope.launch {
+            serverCatalog.addons
+                .map { it.isNotEmpty() }
+                .distinctUntilChanged()
+                .collect { has -> _uiState.update { it.copy(hasServers = has).withDerived() } }
+        }
         posterOptions.bind(viewModelScope)
         metaPrefetcher.bind(viewModelScope)
         viewModelScope.launch {
@@ -200,6 +234,34 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun prefetchMetaOnFocus(id: String, type: String) = metaPrefetcher.prefetchOnFocus(id, type)
+
+    /**
+     * Plex: loads the Plex tab's shelves (NuvioTV LibraryServersViewModel.load). Reloads only when
+     * the servers changed (sign-in, libraries chosen, sign-out) since the last load.
+     */
+    fun loadServerShelves() {
+        val revision = serverRepository.uiState.value.revision
+        if (serverLoadedRevision == revision && _serverShelves.value != null) return
+        serverLoadedRevision = revision
+        serverLoadJob?.cancel()
+        _serverShelves.value = null
+        serverLoadJob = viewModelScope.launch {
+            _serverShelves.value = coroutineScope {
+                serverCatalog.libraries().map { ref -> async { serverShelf(ref) } }.awaitAll()
+            }
+        }
+    }
+
+    private suspend fun serverShelf(ref: ServerLibraryRef): LibraryServerShelf {
+        val key = "plex:${ref.connection.id}:${ref.library.id}"
+        return try {
+            LibraryServerShelf(key, ref.title, row = serverCatalog.row(ref.connection.id, ref.library.id))
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            LibraryServerShelf(key, ref.title, failure = error.serverFailure())
+        }
+    }
 
     /** Before leaving for Details: Back restores [rowKey], its card [itemIndex] and the shelves' scroll. */
     fun saveFocus(rowKey: String, itemIndex: Int, rowScrollPositions: Map<String, Int>) {
@@ -287,7 +349,7 @@ class LibraryViewModel @Inject constructor(
      * a choice made on History shows it on the All tab (the pill shows on History, stage 7).
      */
     private fun applyPanelChoice(choice: LibraryUiState.() -> LibraryUiState) {
-        val leavesHistory = _uiState.value.isHistory
+        val leavesHistory = _uiState.value.isHistory || _uiState.value.isPlex // Plex: same as History
         _uiState.update { current ->
             current.choice().copy(
                 seeAllShelfKey = null,
@@ -346,9 +408,10 @@ class LibraryViewModel @Inject constructor(
 
     /** Everything derived from the library, the watched sets and the selections: tabs, shelves and the grid. */
     private fun LibraryUiState.withDerived(): LibraryUiState {
-        val tabs = libraryTypeTabs(allItems)
+        val tabs = libraryTypeTabs(allItems).let { if (hasServers) it.withPlexTab() else it } // Plex:
         val activeKey = activeTypeKey(selectedTypeKey, tabs)
-        val isHistoryTab = activeKey == LibraryTypeTab.HISTORY_KEY
+        // Plex: the Plex tab, like History, has no library shelves and filters as All.
+        val isHistoryTab = activeKey == LibraryTypeTab.HISTORY_KEY || activeKey == LibraryTypeTab.PLEX_KEY
         val shelves = if (isHistoryTab) emptyList() else libraryShelves(
             entries = allItems,
             typeKey = activeKey,

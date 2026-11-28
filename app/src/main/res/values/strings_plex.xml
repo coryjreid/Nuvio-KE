@@ -72,4 +72,11 @@
     <string name="servers_status_unreachable">Server unavailable</string>
     <!-- Phase 2: playback -->
     <string name="servers_playback_preparing">Starting %1$s…</string>
+    <!-- Phase 3: browsing -->
+    <string name="library_tab_plex">Plex</string>
+    <string name="library_plex_empty_title">Nothing in your Plex libraries yet</string>
+    <string name="library_plex_empty_body">Choose which libraries to show in Settings › Integration › Plex.</string>
+    <string name="library_plex_failed_title">Couldn\'t load your Plex libraries</string>
+    <string name="server_catalog_failed_title">Couldn\'t load this from Plex</string>
+    <string name="server_catalog_failed_body">Check that the server is on, then try again.</string>
 </resources>

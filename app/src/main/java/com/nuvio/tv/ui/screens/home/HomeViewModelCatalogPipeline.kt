@@ -107,10 +107,12 @@ internal fun HomeViewModel.loadCustomCatalogTitlesPipeline() {
 @OptIn(FlowPreview::class)
 internal fun HomeViewModel.observeInstalledAddonsPipeline() {
     viewModelScope.launch {
-        addonRepository.getInstalledAddons()
+        // Plex: signed-in server libraries are fake addons whose catalogs are the libraries.
+        combine(addonRepository.getInstalledAddons(), serverCatalog.addons) { installedAddons, servers ->
+            installedAddons.enabledAddons() + servers
+        }
             .distinctUntilChanged()
-            .collectLatest { installedAddons ->
-                val addons = installedAddons.enabledAddons()
+            .collectLatest { addons ->
                 addonsCache = addons
                 loadAllCatalogsPipeline(addons)
             }

@@ -2,14 +2,18 @@ package com.nuvio.tv.core.player
 
 import android.widget.Toast
 import com.nuvio.tv.R
+import com.nuvio.tv.data.mediaserver.ServerItemRef
 import com.nuvio.tv.data.mediaserver.ServerPlaybackSession
 import com.nuvio.tv.data.mediaserver.serverPlaybackMessageRes
+import com.nuvio.tv.domain.model.Addon
 import com.nuvio.tv.domain.model.ProxyHeaders
 import com.nuvio.tv.domain.model.Stream
 import com.nuvio.tv.domain.model.StreamBehaviorHints
 import com.nuvio.tv.domain.model.WatchProgress
+import com.nuvio.tv.domain.model.enabledAddons
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -192,6 +196,14 @@ private fun PlayerRuntimeController.restartServerSession(session: ServerPlayback
     _uiState.update { it.copy(currentStreamUrl = session.url) }
     scheduleDeferredPlayerReinitialize("server transcode fallback", fromPositionMs = positionMs, clearResumeProgress = true)
 }
+
+/**
+ * Phase 3: the enabled addons the in-player Sources and Episodes panels and the next-episode
+ * pick list for [videoId]; none for a server-only title, whose streams come only from its
+ * server (NuvioTV PlayerRuntimeControllerServer, same rule as StreamRepositoryImpl).
+ */
+internal suspend fun PlayerRuntimeController.installedAddonsFor(videoId: String): List<Addon> =
+    if (ServerItemRef.isServerId(videoId)) emptyList() else addonRepository.getInstalledAddons().first().enabledAddons()
 
 private const val SERVER_RESUME_TIMEOUT_MS = 2_000L
 private const val SERVER_REPORT_INTERVAL_MS = 1_000L

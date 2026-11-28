@@ -117,6 +117,9 @@ class MetaDetailsViewModel @Inject constructor(
     private val activeRatingCap: ActiveRatingCap
 ) : ViewModel() {
     private val itemId: String = savedStateHandle["itemId"] ?: ""
+    // Plex: a title only on a Plex server (id "srv1:..."): its details come from the server, and
+    // nothing keyed on IMDb/TMDB ids (More like this, TMDB facts, ratings, trailers) runs for it.
+    private val isServerItem = com.nuvio.tv.data.mediaserver.ServerItemRef.isServerId(itemId)
     private val itemType: String = savedStateHandle["itemType"] ?: ""
     private val preferredAddonBaseUrl: String? = savedStateHandle["addonBaseUrl"]
 
@@ -1143,12 +1146,12 @@ class MetaDetailsViewModel @Inject constructor(
         launchEarlyStreamPrefetch(meta)
         // Fire all independent async jobs immediately — they run in parallel. Under a rating
         // limit there is no More like this (Spec 64 D11: TMDB titles carry no US rating).
-        if (ratingLimit == null) loadMoreLikeThisAsync(meta)
+        if (ratingLimit == null && !isServerItem) loadMoreLikeThisAsync(meta) // Plex: not for server items
         // Render-raw-first (0.8.4-nt1): paint the meta NOW so the details screen
         // appears immediately; applyMeta below re-publishes it and runs the side
         // effects once.
         publishMetaToUi(meta)
-        loadTmdbDetailsIfEnabled(meta, loadCollection = ratingLimit == null)
+        if (!isServerItem) loadTmdbDetailsIfEnabled(meta, loadCollection = ratingLimit == null) // Plex:
 
         // Pre-compute nextToWatch before applyMeta so the PlayButton text is stable
         // from the first composition — prevents focus invalidation from late recomposition.
@@ -1186,7 +1189,7 @@ class MetaDetailsViewModel @Inject constructor(
             updateNextToWatch(refined)
         }
         applyMeta(meta)
-        loadEpisodeRatingsAsync(meta)
+        if (!isServerItem) loadEpisodeRatingsAsync(meta) // Plex:
     }
 
     private fun loadMoreLikeThisAsync(meta: Meta) {
@@ -2214,6 +2217,7 @@ class MetaDetailsViewModel @Inject constructor(
     // --- Trailer ---
 
     private fun fetchTrailerUrl() {
+        if (isServerItem) return // Plex: no trailer lookup for a server-only title
         val meta = _uiState.value.meta ?: return
 
         trailerFetchJob?.cancel()
