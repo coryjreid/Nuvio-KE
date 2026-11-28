@@ -617,7 +617,28 @@ private fun PlayerRuntimeController.persistSelectedStreamForReuse(
     headers: Map<String, String>
 ) {
     val key = streamCacheKey ?: return
-    if (stream.serverTarget != null) return // Plex: a server url ends with its session
+    if (stream.serverTarget != null) {
+        // Plex: the session URL isn't stable (it encodes the session id), so use
+        // filename+videoSize for last-played matching — the third matcher in lastPlayedIndex().
+        val filename = stream.behaviorHints?.filename?.takeIf { it.isNotBlank() } ?: return
+        val videoSize = stream.behaviorHints?.videoSize?.takeIf { it > 0 } ?: return
+        val serverStreamName = (stream.name?.takeIf { it.isNotBlank() } ?: stream.addonName)
+            .takeIf { it.isNotBlank() } ?: title
+        scope.launch {
+            streamLinkCacheDataStore.save(
+                contentKey = key,
+                url = "",
+                streamName = serverStreamName,
+                headers = emptyMap(),
+                filename = filename,
+                videoSize = videoSize,
+                bingeGroup = stream.behaviorHints?.bingeGroup,
+                contentLanguage = contentLanguage,
+                year = year
+            )
+        }
+        return
+    }
     val streamName = (stream.name?.takeIf { it.isNotBlank() } ?: stream.addonName).takeIf { it.isNotBlank() }
         ?: title
 
@@ -1293,7 +1314,9 @@ private fun PlayerRuntimeController.applyEpisodeSwitchState(
     currentVideoId = targetVideo?.id ?: _uiState.value.episodeStreamsForVideoId ?: currentVideoId
     currentSeason = targetVideo?.season ?: _uiState.value.episodeStreamsSeason ?: currentSeason
     currentEpisode = targetVideo?.episode ?: _uiState.value.episodeStreamsEpisode ?: currentEpisode
-    currentEpisodeTitle = targetVideo?.title ?: _uiState.value.episodeStreamsTitle ?: currentEpisodeTitle
+    currentEpisodeTitle = targetVideo?.title?.takeIf { it.isNotBlank() }
+        ?: _uiState.value.episodeStreamsTitle?.takeIf { it.isNotBlank() }
+        ?: currentEpisodeTitle
 
     _uiState.update {
         it.copy(

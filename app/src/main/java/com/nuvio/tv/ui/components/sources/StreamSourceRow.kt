@@ -100,7 +100,10 @@ internal fun StreamSourceRow(
     hideNames: Boolean = false
 ) {
     // Hidden names show only parsed facts: addon formatting is the addon's own text.
-    val useAddonText = useAddonFormatting && !hideNames
+    // Plex: skip ReleaseFactsParser for server streams — the Plex filename is the original
+    // media file, whose tokens (resolution, group, HDR flags) describe the source file, not
+    // the actual stream (which may be a transcode). Show the description text instead.
+    val useAddonText = (useAddonFormatting || stream.serverTarget != null) && !hideNames
     val marquee = NuvioTheme.marquee
     val tokens = marquee.stream
     val styles = NuvioTheme.textStyles

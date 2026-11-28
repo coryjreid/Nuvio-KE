@@ -413,11 +413,11 @@ class StreamScreenViewModel @Inject constructor(
             StreamScreenEvent.OnRetry -> loadStreams(forceRefresh = lastLoadForcedRefresh)
             StreamScreenEvent.OnResume -> {
                 hostInForeground.value = true
-                // Plex: back from a server copy's player, take the hand-off status down.
-                if (serverHandOffShown) {
-                    serverHandOffShown = false
-                    updateUiStateIfChanged { it.copy(showDirectAutoPlayOverlay = false, directAutoPlayMessage = null) }
-                }
+                // Plex: always clear the hand-off overlay on resume. The conditional was wrong:
+                // if the player errors during a seek and returns here, serverHandOffShown is
+                // already false (cleared on the first resume) but the overlay may still be up.
+                serverHandOffShown = false
+                updateUiStateIfChanged { it.copy(showDirectAutoPlayOverlay = false, directAutoPlayMessage = null) }
                 refreshLastPlayed()
                 refreshFailureMarks()
                 // Reattach to the repository-owned session if playback stopped
