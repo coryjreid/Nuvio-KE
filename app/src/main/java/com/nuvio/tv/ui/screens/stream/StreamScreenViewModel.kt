@@ -556,6 +556,11 @@ class StreamScreenViewModel @Inject constructor(
                     streamLinkCacheDataStore.evict(streamCacheKey)
                     cached = null
                 }
+                // Plex: a Plex pick is cached only for the "Last played" marker (no url, no info hash).
+                // There is no link to reuse, so autoplay chooses from the fresh list instead.
+                if (cached != null && cached.url.isBlank() && cached.infoHash.isNullOrBlank()) {
+                    cached = null
+                }
                 if (cached != null) {
                     autoPlayHandledForSession = true
                     resolvedAutoPlayTarget = true
