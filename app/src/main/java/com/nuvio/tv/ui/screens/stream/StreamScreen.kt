@@ -15,6 +15,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope // Plex:
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -30,6 +31,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Text
+import android.widget.Toast // Plex:
+import kotlinx.coroutines.launch // Plex:
 import com.nuvio.tv.core.player.ExternalPlayerInput
 import com.nuvio.tv.core.player.ExternalPlayerLauncher
 import com.nuvio.tv.core.stream.limitKey
@@ -68,6 +71,7 @@ fun StreamScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
+    val scope = rememberCoroutineScope() // Plex: a Plex press waits for the server
     // F-5: the pressed stream's limitKey, so a re-derive while the player is up cannot move the restore.
     var focusedStreamKey by rememberSaveable { mutableStateOf<String?>(null) }
     var restoreFocusedStream by rememberSaveable { mutableStateOf(false) }
@@ -193,7 +197,17 @@ fun StreamScreen(
             viewModel.onEvent(StreamScreenEvent.OnAutoPlayConsumed)
             return@LaunchedEffect
         }
-        val playbackInfo = viewModel.playbackInfoFor(stream)
+        // Plex: a server copy asks the server for its url first; on failure the list comes back.
+        val playbackInfo = if (stream.serverTarget != null) {
+            viewModel.serverPlaybackInfoFor(stream) { message ->
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            } ?: run {
+                viewModel.onEvent(StreamScreenEvent.OnAutoPlayConsumed)
+                return@LaunchedEffect
+            }
+        } else {
+            viewModel.playbackInfoFor(stream)
+        }
         // S1g: warm the connection while the player is built. Placed after the
         // abort check above so a cancelled auto-next chain fires no request.
         com.nuvio.tv.core.player.PlayerPlaybackNetworking
@@ -350,6 +364,19 @@ fun StreamScreen(
                     onStreamSelected = { stream ->
                         TtffTrace.begin("press_manual")
                         focusedStreamKey = stream.limitKey()
+                        // Plex: a server copy asks the server for its url, then plays like any other.
+                        if (stream.serverTarget != null) {
+                            scope.launch {
+                                val playbackInfo = viewModel.serverPlaybackInfoFor(stream) { message ->
+                                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                                    restoreFocusedStream = true
+                                } ?: return@launch
+                                pendingRestoreOnResume = true
+                                routePlayback(playbackInfo)
+                                viewModel.onEvent(StreamScreenEvent.OnAutoPlayConsumed)
+                            }
+                            return@StreamSourcesPanel
+                        }
                         val playbackInfo = viewModel.playbackInfoFor(stream)
                         // An addon's info row opens nothing: the press does nothing and the search goes on.
                         if (playbackInfo.hasTarget) {
