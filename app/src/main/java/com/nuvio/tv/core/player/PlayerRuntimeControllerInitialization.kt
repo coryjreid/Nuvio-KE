@@ -222,6 +222,7 @@ internal fun PlayerRuntimeController.applyMediaSourceFactorySettings(playerSetti
 internal suspend fun PlayerRuntimeController.withPerPlayNetwork(saved: PlayerSettings, url: String): PlayerSettings {
     val sizeBytes = currentVideoSize
     // Cheap exit first: most plays never need the tables read.
+    if (isServerStream) return saved // Plex: no per-service network row for a home media server
     if (!qualifiesForNetworkRule(url, sizeBytes, isTorrentStream)) return saved
     val result = perPlayNetwork(
         saved = saved,
