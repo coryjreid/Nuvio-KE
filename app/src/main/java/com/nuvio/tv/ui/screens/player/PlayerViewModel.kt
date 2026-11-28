@@ -108,6 +108,7 @@ class PlayerViewModel @Inject constructor(
     private val screensaverController: com.nuvio.tv.core.player.ScreensaverController,
     private val tvRecommendationManager: com.nuvio.tv.core.recommendations.TvRecommendationManager,
     private val watchCountDataStore: com.nuvio.tv.data.local.WatchCountDataStore,
+    private val serverPlayback: com.nuvio.tv.data.mediaserver.ServerPlayback, // Plex:
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
@@ -147,6 +148,7 @@ class PlayerViewModel @Inject constructor(
         streamBadgePresentation = streamBadgePresentation,
         tvRecommendationManager = tvRecommendationManager,
         watchCountDataStore = watchCountDataStore,
+        serverPlayback = serverPlayback, // Plex:
         savedStateHandle = savedStateHandle,
         scope = viewModelScope
     )

@@ -106,7 +106,7 @@ internal suspend fun PlayerRuntimeController.fetchAddonSubtitlesNow(
                         contentLanguage = contentLanguage,
                         year = year
                     )
-                } else if (currentStreamUrl.isNotBlank()) {
+                } else if (currentStreamUrl.isNotBlank() && !isServerStream) { // Plex: a server url ends with its session
                     streamLinkCacheDataStore.save(
                         contentKey = key,
                         url = currentStreamUrl,
@@ -595,11 +595,13 @@ internal fun PlayerRuntimeController.loadSavedProgressFor(season: Int?, episode:
 
     scope.launch {
         pendingResumeProgress = null
-        val progress = if (season != null && episode != null) {
-            watchProgressRepository.getEpisodeProgress(progressContentId, season, episode).firstOrNull()
-        } else {
-            watchProgressRepository.getProgress(progressContentId).firstOrNull()
-        }
+        val progress = newerServerProgress( // Plex: Plex's resume point when newer
+            if (season != null && episode != null) {
+                watchProgressRepository.getEpisodeProgress(progressContentId, season, episode).firstOrNull()
+            } else {
+                watchProgressRepository.getProgress(progressContentId).firstOrNull()
+            }
+        )
 
         progress?.let { saved ->
 
@@ -636,11 +638,13 @@ internal suspend fun PlayerRuntimeController.loadSavedProgressSuspend(season: In
     val progressContentId = contentId ?: return
 
     pendingResumeProgress = null
-    val progress = if (season != null && episode != null) {
-        watchProgressRepository.getEpisodeProgress(progressContentId, season, episode).firstOrNull()
-    } else {
-        watchProgressRepository.getProgress(progressContentId).firstOrNull()
-    }
+    val progress = newerServerProgress( // Plex: Plex's resume point when newer
+        if (season != null && episode != null) {
+            watchProgressRepository.getEpisodeProgress(progressContentId, season, episode).firstOrNull()
+        } else {
+            watchProgressRepository.getProgress(progressContentId).firstOrNull()
+        }
+    )
 
     progress?.let { saved ->
         if (saved.isInProgress()) {

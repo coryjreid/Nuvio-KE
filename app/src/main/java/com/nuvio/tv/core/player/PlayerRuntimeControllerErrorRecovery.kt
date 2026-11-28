@@ -1022,6 +1022,8 @@ internal fun PlayerRuntimeController.advanceToNextLiveSource(
     failure: PlaybackFailure,
     reason: FailureReason
 ): Boolean {
+    // Plex: a direct play that failed asks the server for a transcode before the source is given up.
+    if (tryServerFallback()) return true
     val state = _uiState.value
     val streams = sourceStreamsForPlayingItem()
     val currentIdx = playingRowIndex(streams, state)

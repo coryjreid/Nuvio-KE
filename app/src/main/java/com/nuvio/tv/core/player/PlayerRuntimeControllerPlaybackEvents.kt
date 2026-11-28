@@ -310,6 +310,7 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                         handleNaturalPlaybackEnded()
                     }
                 }
+                reportServerPlayback() // Plex:
                 delay(500)
                 continue
             }
@@ -616,6 +617,7 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                     }
                 }
             }
+            reportServerPlayback() // Plex:
             delay(500)
         }
     }
