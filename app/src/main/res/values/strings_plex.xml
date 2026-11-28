@@ -72,6 +72,4 @@
     <string name="servers_status_unreachable">Server unavailable</string>
     <!-- Phase 2: playback -->
     <string name="servers_playback_preparing">Starting %1$s…</string>
-    <string name="servers_audio_switch_failed">Couldn\'t switch the audio track.</string>
-    <string name="servers_subtitle_switch_failed">Couldn\'t switch the subtitle track.</string>
 </resources>

@@ -45,7 +45,7 @@ Conflicts only appear where we added Plex hooks. Build, then `git push`.
 | --- | --- | --- |
 | 0. Foundation | Server layer and Plex provider compile in KE, nothing visible | Done, merged into `feature/plex` |
 | 1. Sign-in | Plex under Settings > Integration, PIN sign-in | Done, merged into `feature/plex` (tested on the TV 2026-11-27) |
-| 2. Play from Plex | Plex copies in the stream list, playback reported to Plex | Not started |
+| 2. Play from Plex | Plex copies in the stream list, playback reported to Plex | Code done on `plex/2-playback`, waiting for the TV test |
 | 3. Browse libraries | Plex rows on Home, Library, Search | Not started |
 | 4. Watched sync | Watched state both ways | Not started |
 
@@ -66,6 +66,7 @@ Missing in KE that the server layer imports (resolved in Phase 0, see the log): 
 | --- | --- | --- | --- |
 | 2026-11-27 | Phase 0: server layer and Plex provider | see below | NuvioTV `10ce212e1`, branch `plex/0-foundation` |
 | 2026-11-27 | Phase 1: Plex sign-in under Settings > Integration | see below | NuvioTV `10ce212e1`, branch `plex/1-signin` |
+| 2026-11-28 | Phase 2: Plex copies in the stream list, playback, reporting | see below | NuvioTV `10ce212e1`, branch `plex/2-playback` |
 
 ### Phase 0 details (2026-11-27, NuvioTV `10ce212e1`)
 
@@ -154,3 +155,50 @@ are new for KE's layout.
 
 Not copied: `ServerSignInDialog.kt` (address and password, Jellyfin/Emby), the Silo files, and NuvioTV's
 `R.raw.plex_logo` (KE rows use Material icons).
+
+### Phase 2 details (2026-11-28, NuvioTV `10ce212e1`)
+
+Copied and trimmed:
+
+- `core/player/PlayerRuntimeControllerServer.kt` (new) from NuvioTV `ui/screens/player/PlayerRuntimeControllerServer.kt`:
+  `reportServerPlayback`, `stopServerPlayback`, `isServerStream`, `newerServerProgress`, `prepareServerStream`,
+  `tryServerFallback`, plus a KE-only helper `switchToServerStreamIfNeeded` for in-player picks. Left out for now:
+  audio and subtitle switching for transcodes (`selectServerAudio`, `selectServerSubtitle`, `clearServerSubtitle`,
+  the server track lists in the UI state), `serverPlaybackSummary` for the stats overlay, and the Usenet/plugin
+  helpers. `newerServerProgress` builds its own `WatchProgress` when Nuvio has none (NuvioTV's `currentWatchProgress`
+  doesn't exist in KE).
+
+Hand edits in KE (marked `// Plex:`):
+
+- `data/repository/StreamRepositoryImpl.kt`: injects `ServerStreams`; each server source is one more job feeding the
+  addons' result channel (counted in `totalJobs`, named in the tried-sources list for the failure message); a server
+  id (Phase 3) skips the addons; `serverStreams.revision` is part of the search-session key; `serverTarget?.key()` in
+  `dedupKey`. The two tests that build the repository pass a relaxed `ServerStreams` mock.
+- `core/player/StreamAutoPlaySelector.kt`: server copies always count as playable, as installed, and pass the addon
+  allow-list (NuvioTV's three checks).
+- `ui/screens/stream/StreamScreenViewModel.kt`: injects `ServerPlayback`; `serverPlaybackInfoFor(stream)` calls
+  `prepare` and returns the playback info with the server's url, headers and subtitles. It shows KE's hand-off status
+  ("Starting <server>…") while it waits, takes it down on failure or on return to the screen, and never puts the url in
+  the reuse-last-link cache (it ends with the server session).
+- `ui/screens/stream/StreamScreen.kt`: both press paths (auto-play and a manual pick) call it for streams with a
+  `serverTarget`; a failure shows a toast and the list. Every other stream takes the old path unchanged.
+- `ui/screens/player/PlayerViewModel.kt`, `core/player/PlayerRuntimeController.kt`: `ServerPlayback` passed into the
+  controller; `reportedServerUrl` and `serverPrepareJob` fields; `onCleared` stops the report.
+- `core/player/PlayerRuntimeControllerPlaybackEvents.kt`: `reportServerPlayback()` on every progress tick (both engines).
+- `core/player/PlayerRuntimeControllerObservers.kt`: both saved-progress loads go through `newerServerProgress`; the
+  player's own link-cache write skips server urls.
+- `core/player/PlayerRuntimeControllerStreams.kt`: `switchToSourceStream` and `switchToEpisodeStream` prepare a server
+  copy first (in-player Sources and Episodes panels, next episode); `persistSelectedStreamForReuse` skips server copies.
+- `core/player/PlayerRuntimeControllerErrorRecovery.kt`: `advanceToNextLiveSource` tries `tryServerFallback()` first, so a
+  failed Plex direct play becomes a transcode before KE moves to another source. Every failover rung goes through it.
+
+Not needed in KE: `PrefetchSelectionSupplier` (it only pre-warms a url, and a server copy has none until it plays) and
+a flag through navigation (the player knows a server url from `ServerPlayback` itself).
+
+Still deferred: the two `ServerPlaybackTest` cases (`catalogMetadataListsServerFilesFirst`,
+`autoplayCanChooseServerCandidates`). KE's `StreamAutoPlaySelector` has no plugins, so `selectedPlugins` will never
+exist; `preferredNames` comes with Phase 3, when "use server metadata" exists.
+
+Known gaps to watch in testing: the automatic failover never picks a Plex copy as the next source (its url is empty
+until prepared); KE's engine failover may retry the same Plex url in mpv; the "Last played" marker doesn't mark Plex rows.
+
