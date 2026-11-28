@@ -253,6 +253,9 @@ class PlayerRuntimeController(
     fun getCurrentHeaders(): Map<String, String> = currentHeaders
 
     fun stopAndRelease() {
+        // Plex: report the stop while the position is known; releasePlayer resets it to 0, and the
+        // report loop, still running until onCleared, would tell the server 0.
+        stopServerPlayback()
         // nt33: the diagnostics record persists at FIRST FRAME, and on a mid-episode
         // back-out no later persist runs at all (BUFFER_SUMMARY absent across the
         // 8 Aug captures proves the natural-end path is skipped), so under AFR -
