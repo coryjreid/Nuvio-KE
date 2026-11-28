@@ -413,11 +413,11 @@ class StreamScreenViewModel @Inject constructor(
             StreamScreenEvent.OnRetry -> loadStreams(forceRefresh = lastLoadForcedRefresh)
             StreamScreenEvent.OnResume -> {
                 hostInForeground.value = true
-                // Plex: back from a server copy's player, take the hand-off status down.
-                if (serverHandOffShown) {
-                    serverHandOffShown = false
-                    updateUiStateIfChanged { it.copy(showDirectAutoPlayOverlay = false, directAutoPlayMessage = null) }
-                }
+                // Plex: always clear the hand-off overlay on resume. The conditional was wrong:
+                // if the player errors during a seek and returns here, serverHandOffShown is
+                // already false (cleared on the first resume) but the overlay may still be up.
+                serverHandOffShown = false
+                updateUiStateIfChanged { it.copy(showDirectAutoPlayOverlay = false, directAutoPlayMessage = null) }
                 refreshLastPlayed()
                 refreshFailureMarks()
                 // Reattach to the repository-owned session if playback stopped
@@ -554,6 +554,11 @@ class StreamScreenViewModel @Inject constructor(
                 // screen on re-entry.
                 if (cached != null && cached.url.isNotBlank() && !withContext(Dispatchers.IO) { isHttpLinkAlive(cached.url, cached.headers) }) {
                     streamLinkCacheDataStore.evict(streamCacheKey)
+                    cached = null
+                }
+                // Plex: a Plex pick is cached only for the "Last played" marker (no url, no info hash).
+                // There is no link to reuse, so autoplay chooses from the fresh list instead.
+                if (cached != null && cached.url.isBlank() && cached.infoHash.isNullOrBlank()) {
                     cached = null
                 }
                 if (cached != null) {

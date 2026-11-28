@@ -110,7 +110,15 @@ internal fun StreamSourceRow(
     // Classify once per stream: cheap enough for the visible rows. Null with addon formatting,
     // which shows nothing derived from the facts.
     val facts = remember(stream, useAddonText) {
-        if (useAddonText) null else ReleaseFactsParser.factsFor(stream)
+        if (useAddonText) null else {
+            // Plex: strip the filename before parsing — Plex filenames are library paths, not
+            // release filenames, and would otherwise be parsed for group/resolution/HDR tokens.
+            // The correct info is already in stream.name and stream.description from the API.
+            val s = if (stream.serverTarget != null) {
+                stream.copy(behaviorHints = stream.behaviorHints?.copy(filename = null))
+            } else stream
+            ReleaseFactsParser.factsFor(s)
+        }
     }
     // Its own parse only with addon formatting, and only on a device with something to say.
     val decodeFacts = remember(stream, facts, decode) {

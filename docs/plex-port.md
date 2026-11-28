@@ -46,7 +46,7 @@ Conflicts only appear where we added Plex hooks. Build, then `git push`.
 | 0. Foundation | Server layer and Plex provider compile in KE, nothing visible | Done, merged into `feature/plex` |
 | 1. Sign-in | Plex under Settings > Integration, PIN sign-in | Done, merged into `feature/plex` (tested on the TV 2026-11-27) |
 | 2. Play from Plex | Plex copies in the stream list, playback reported to Plex | Done, merged into `feature/plex` (tested on the Android TV emulator 2026-11-28; real-TV test pending) |
-| 2.1 Plex playback polish | Cosmetic fixes found in Phase 2 testing (see Phase 2.1 below) | Not started |
+| 2.1 Plex playback polish | Cosmetic fixes found in Phase 2 testing (see Phase 2.1 below) | Done 2026-11-28 (emulator), branch plex/2.1-cosmetics |
 | 3. Browse libraries | Plex rows on Home, Library, Search | Not started |
 | 4. Watched sync | Watched state both ways | Not started |
 
@@ -68,7 +68,7 @@ Missing in KE that the server layer imports (resolved in Phase 0, see the log): 
 | 2026-11-27 | Phase 0: server layer and Plex provider | see below | NuvioTV `10ce212e1`, branch `plex/0-foundation` |
 | 2026-11-27 | Phase 1: Plex sign-in under Settings > Integration | see below | NuvioTV `10ce212e1`, branch `plex/1-signin` |
 | 2026-11-28 | Phase 2: Plex copies in the stream list, playback, reporting | see below | NuvioTV `10ce212e1`, branch `plex/2-playback` |
-| (planned) | Phase 2.1: cosmetic fixes found in Phase 2 testing | none yet | see "Phase 2.1" below |
+| 2026-11-28 | Phase 2.1: cosmetic fixes found in Phase 2 testing | none | branch plex/2.1-cosmetics, see "Phase 2.1" below |
 
 ### Phase 0 details (2026-11-27, NuvioTV `10ce212e1`)
 
@@ -232,10 +232,18 @@ runtime doesn't resume; that is KE's general `WatchProgress.STARTED_THRESHOLD`, 
 for a failed attempt is not sent to Plex (`PlexProvider.report` skips the timeline for a play that never started).
 Not yet tested on the real TV (Cory, 2026-11-28: TV testing paused for now).
 
-## Phase 2.1 (planned): cosmetic fixes
+## Phase 2.1: cosmetic fixes (done 2026-11-28)
 
 Found while testing Phase 2 on the emulator. Playback and reporting already work; these only change what the screen
 shows. To do on a `plex/2.1-cosmetics` branch cut from `feature/plex`.
+
+Result (emulator-tested; all hand edits marked `// Plex:`):
+
+- 1 Player badges: `PlayerRuntimeControllerTracks.refreshOsdTechBadges` uses `serverOsdHdrType` (OsdTechInfo.kt) for Plex streams: the HDR badge comes from the received video's colour transfer, not KE's DV-handling default that called a stream with no colour info HDR10 (Dolby Vision kept). No file-size badge for a Plex direct stream or transcode. `resolutionLabel` reads 4:3 video by its short side, so 960x720 is 720p (was 480p); tests in OsdTechInfoTest. Emulator: S1E4 shows `720p | AAC STEREO · PCM | 23.976 | 99 MB`.
+- 2 Episode title: `applyEpisodeSwitchState` skips blank titles in its fallback chain.
+- 3 "Starting stream…" on a long seek: not reproduced in five 6–12 minute seeks over adb (no player error, no restart). Skipped (Cory, 2026-11-28). Likely the seek reached the end or a press landed on Next Episode.
+- 4 File-name tag: `StreamSourceRow` drops `behaviorHints.filename` before `ReleaseFactsParser` for Plex rows. The stream screen also always clears the Plex hand-off overlay on resume.
+- 5 Last played: `persistSelectedStreamForReuse` caches Plex picks with blank url + filename + videoSize (matched by `lastPlayedIndex`'s filename/size matcher). `StreamScreenViewModel` "Reuse last link" skips cache entries with no url and no info hash, so it never autoplays an empty url.
 
 1. **Player badges describe the source file, not the stream.** During a transcode the badges still read
    "1080p · HDR10 · E-AC-3 5.1 · 2.1 GB" while the stream is H.264 SDR. Even in direct play, a 720p SDR Simpsons

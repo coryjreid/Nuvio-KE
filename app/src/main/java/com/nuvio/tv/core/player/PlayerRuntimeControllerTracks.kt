@@ -1734,13 +1734,22 @@ internal fun PlayerRuntimeController.refreshOsdTechBadges() {
             add(PlaybackDegradation.FRAME_RATE)
         }
     }
+    // Plex: a server stream's HDR badge comes from the video actually received, without KE's
+    // DV-handling default (which labels a stream with no colour info HDR10), and a direct stream
+    // or transcode is not the file, so it shows no file size.
+    val serverSession = if (isServerStream) serverPlayback.session(currentStreamUrl) else null
     val badges = osdTechBadges(
         width = currentVideoTrackWidth,
         height = currentVideoTrackHeight,
-        hdrType = osdVideoHdrType,
+        hdrType = if (serverSession != null) {
+            serverOsdHdrType(osdVideoHdrType, currentVideoTrackMimeType, currentVideoTrackColorTransfer)
+        } else osdVideoHdrType,
         audioCodec = osdAudioCodec(selectedAudio, _exoPlayer?.audioFormat),
         audioChannelCount = selectedAudio?.channelCount,
-        sizeBytes = currentVideoSize,
+        sizeBytes = currentVideoSize.takeIf {
+            serverSession == null ||
+                serverSession.playMethod == com.nuvio.tv.data.mediaserver.ServerPlayMethod.DIRECT_PLAY
+        },
         dvProfile = diagnostics.dvSourceProfile,
         dvEnhancementLayer = diagnostics.dvElType,
         audioOutput = state.audioOutputMode,

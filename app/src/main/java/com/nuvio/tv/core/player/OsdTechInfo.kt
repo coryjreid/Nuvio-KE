@@ -196,16 +196,20 @@ internal fun osdAudioCodec(selected: TrackInfo?, live: Format?): String? {
     return liveName ?: selected.codec
 }
 
-/** Short resolution label from the larger dimension ("4K", "1080p", ..., else "<short side>p"). */
+/**
+ * Short resolution label ("4K", "1080p", ..., else "<short side>p"): the larger dimension for wide
+ * (cropped) video, and (Plex, KE) the shorter one for 4:3 video, so 960x720 reads 720p, not 480p.
+ */
 internal fun resolutionLabel(width: Int, height: Int): String {
     val maxDim = maxOf(width, height)
+    val minDim = minOf(width, height)
     return when {
-        maxDim >= 3600 -> "4K"
-        maxDim >= 2400 -> "1440p"
-        maxDim >= 1800 -> "1080p"
-        maxDim >= 1200 -> "720p"
-        maxDim >= 800 -> "480p"
-        else -> "${minOf(width, height)}p"
+        maxDim >= 3600 || minDim >= 2000 -> "4K"
+        maxDim >= 2400 || minDim >= 1400 -> "1440p"
+        maxDim >= 1800 || minDim >= 1000 -> "1080p"
+        maxDim >= 1200 || minDim >= 700 -> "720p"
+        maxDim >= 800 || minDim >= 470 -> "480p"
+        else -> "${minDim}p"
     }
 }
 
@@ -229,6 +233,15 @@ internal fun isHdrOutputType(type: String?): Boolean =
  * actually output, not just the source track mime. When DV7 is stripped to the
  * HDR10 base layer the output is HDR10/SDR even though the track mime is DV.
  */
+/**
+ * Plex: the OSD HDR type for a media-server stream. Dolby Vision (native or converted) stays; otherwise
+ * only the video's own colour transfer counts, so a transcode or SDR file with no colour info shows no
+ * HDR badge instead of the HDR10 that KE's DV-handling modes assume.
+ */
+internal fun serverOsdHdrType(osdHdrType: String?, mimeType: String?, colorTransfer: Int?): String? =
+    if (osdHdrType == HDR_TYPE_DOLBY_VISION) osdHdrType
+    else friendlyVideoHdrType(mimeType, colorTransfer, effectiveModeName = null, dvConversionOccurred = false)
+
 internal fun friendlyVideoHdrType(
     mimeType: String?,
     colorTransfer: Int?,
