@@ -689,6 +689,7 @@ class PlayerRuntimeController(
     // Plex: the server url being reported to its server, and an in-player pick being prepared.
     internal var reportedServerUrl: String? = null
     internal var serverPrepareJob: Job? = null
+    internal var serverReportJob: Job? = null
     // Spec 21 P7-R2: the pending scheduleDeferredPlayerReinitialize rebuild; releasePlayer cancels it.
     internal var deferredReinitJob: Job? = null
     internal var stableProgressResetJob: Job? = null

@@ -42,13 +42,21 @@ class ServerPlayback internal constructor(
         return playback
     }
 
+    // Plex (KE): the fallback is a ladder. A failed direct play becomes a direct stream (new container,
+    // same video); a failed direct stream becomes a full transcode, for a video the device can't decode.
     fun canFallback(url: String?): Boolean =
-        url?.let { synchronized(lock) { active[it] } }?.playback?.playMethod == ServerPlayMethod.DIRECT_PLAY
+        url?.let { synchronized(lock) { active[it] } }?.playback?.playMethod.let {
+            it == ServerPlayMethod.DIRECT_PLAY || it == ServerPlayMethod.DIRECT_STREAM
+        }
 
     suspend fun fallback(url: String?): ServerPlaybackSession? {
         val failed = url?.let { synchronized(lock) { active[it] } } ?: return null
-        if (failed.playback.playMethod != ServerPlayMethod.DIRECT_PLAY) return null
-        return restart(url, failed, audioStreamIndex = null, subtitleStreamIndex = null)
+        val allowDirectStream = when (failed.playback.playMethod) {
+            ServerPlayMethod.DIRECT_PLAY -> true
+            ServerPlayMethod.DIRECT_STREAM -> false
+            ServerPlayMethod.TRANSCODE -> return null
+        }
+        return restart(url, failed, audioStreamIndex = null, subtitleStreamIndex = null, allowDirectStream = allowDirectStream)
     }
 
     suspend fun switchAudio(url: String?, audioStreamIndex: Int): ServerPlaybackSession? {
@@ -105,11 +113,13 @@ class ServerPlayback internal constructor(
         url: String,
         current: ActivePlayback,
         audioStreamIndex: Int?,
-        subtitleStreamIndex: Int?
+        subtitleStreamIndex: Int?,
+        // Plex: a track switch keeps a forced transcode a transcode.
+        allowDirectStream: Boolean = current.playback.playMethod != ServerPlayMethod.TRANSCODE
     ): ServerPlaybackSession? {
         val request = ServerPlaybackRequest(
             target = current.playback.target,
-            capabilities = ServerPlayerCapabilities(allowDirectPlay = false),
+            capabilities = ServerPlayerCapabilities(allowDirectPlay = false, allowDirectStream = allowDirectStream),
             audioStreamIndex = audioStreamIndex,
             subtitleStreamIndex = subtitleStreamIndex
         )

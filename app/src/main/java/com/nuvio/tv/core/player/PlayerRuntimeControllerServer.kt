@@ -9,7 +9,9 @@ import com.nuvio.tv.domain.model.Stream
 import com.nuvio.tv.domain.model.StreamBehaviorHints
 import com.nuvio.tv.domain.model.WatchProgress
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -21,7 +23,22 @@ import kotlinx.coroutines.withTimeoutOrNull
 // A stream is a server stream when ServerPlayback prepared its url ([isServerStream]); nothing
 // else in the player has to carry a flag.
 
-/** Sends the player's state to the server: now playing, pause, seek, progress, stop at the end. Called every progress tick. */
+/**
+ * Reports the player to its server once a second for the player's lifetime. Its own loop, not KE's
+ * progress job: KE stops that job while paused (mpv), which hid every pause and resume from Plex.
+ * Does nothing while the stream isn't a server stream.
+ */
+internal fun PlayerRuntimeController.startServerReporting() {
+    if (serverReportJob != null) return
+    serverReportJob = scope.launch {
+        while (isActive) {
+            reportServerPlayback()
+            delay(SERVER_REPORT_INTERVAL_MS)
+        }
+    }
+}
+
+/** Sends the player's state to the server: now playing, pause, seek, progress, stop at the end. */
 internal fun PlayerRuntimeController.reportServerPlayback() {
     val url = currentStreamUrl
     if (url != reportedServerUrl) {
@@ -177,3 +194,4 @@ private fun PlayerRuntimeController.restartServerSession(session: ServerPlayback
 }
 
 private const val SERVER_RESUME_TIMEOUT_MS = 2_000L
+private const val SERVER_REPORT_INTERVAL_MS = 1_000L

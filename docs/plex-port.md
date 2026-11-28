@@ -202,3 +202,12 @@ exist; `preferredNames` comes with Phase 3, when "use server metadata" exists.
 Known gaps to watch in testing: the automatic failover never picks a Plex copy as the next source (its url is empty
 until prepared); KE's engine failover may retry the same Plex url in mpv; the "Last played" marker doesn't mark Plex rows.
 
+Fixes after the first emulator test (2026-11-28):
+
+- Reporting runs in its own one-second loop (`startServerReporting`, started from `PlayerViewModel`) instead of
+  KE's progress job, which KE stops while paused (mpv): PAUSE and RESUME never reached Plex.
+- The direct-play fallback is a ladder: direct play, then direct stream (new container, same video), then a full
+  transcode (`ServerPlayerCapabilities.allowDirectStream`, Plex `directStream=0`). A device that can't decode the video
+  (the emulator and 10-bit HEVC) failed the direct stream too. Touches the Phase 0 files `ServerModels.kt`,
+  `ServerPlayback.kt` and `plex/PlexProvider.kt` (marked `// Plex:`); new test
+  `PlexProviderTest.aFullTranscodeTurnsDirectStreamOff`.

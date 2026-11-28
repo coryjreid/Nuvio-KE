@@ -238,7 +238,11 @@ class PlexProvider internal constructor(
                 audioTracks = audioTracks
             )
         } else {
-            val query = transcodeQuery(item, mediaIndex, playSession, burnSubtitles = request.subtitleStreamIndex != null)
+            val query = transcodeQuery(
+                item, mediaIndex, playSession,
+                burnSubtitles = request.subtitleStreamIndex != null,
+                directStream = request.capabilities.allowDirectStream // Plex:
+            )
             val decision = decide(session, query)
             val decided = decision.metadata.firstOrNull()?.media?.firstOrNull()?.parts?.firstOrNull()?.streams.orEmpty()
             val video = decided.filter { it.streamType == STREAM_VIDEO }
@@ -307,14 +311,20 @@ class PlexProvider internal constructor(
         return container
     }
 
-    private fun transcodeQuery(item: MetadataWire, mediaIndex: Int, playSession: String, burnSubtitles: Boolean): Map<String, String?> = mapOf(
+    private fun transcodeQuery(
+        item: MetadataWire,
+        mediaIndex: Int,
+        playSession: String,
+        burnSubtitles: Boolean,
+        directStream: Boolean = true
+    ): Map<String, String?> = mapOf(
         "path" to item.key.ifBlank { "$METADATA_PATH/${item.ratingKey}" },
         "mediaIndex" to mediaIndex.toString(),
         "partIndex" to "0",
         "protocol" to "hls",
         "fastSeek" to "1",
         "directPlay" to "0",
-        "directStream" to "1",
+        "directStream" to if (directStream) "1" else "0", // Plex: 0 = convert the video too
         "directStreamAudio" to "1",
         "subtitleSize" to "100",
         "audioBoost" to "100",

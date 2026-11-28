@@ -299,6 +299,27 @@ class PlexProviderTest {
         assertTrue(playback.transcodeReasons.isEmpty())
     }
 
+    // Plex (KE): the fallback after a failed direct stream asks Plex to convert the video too.
+    @Test
+    fun aFullTranscodeTurnsDirectStreamOff() = runTest {
+        val (plex, http) = provider { request ->
+            if (request.url.encodedPath == "/video/:/transcode/universal/decision") {
+                ok("""{"MediaContainer":{"generalDecisionCode":1001,"transcodeDecisionText":"Video is transcoding"}}""")
+            } else {
+                ok(movieItem)
+            }
+        }
+
+        val playback = plex.preparePlayback(
+            session,
+            request.copy(capabilities = ServerPlayerCapabilities(allowDirectPlay = false, allowDirectStream = false))
+        )
+
+        assertEquals(ServerPlayMethod.TRANSCODE, playback.playMethod)
+        assertEquals("0", http.requests("/video/:/transcode/universal/decision").single().url.queryParameter("directStream"))
+        assertTrue(playback.url.contains("directStream=0"))
+    }
+
     @Test
     fun aRefusedConversionFails() = runTest {
         val (plex, _) = provider { request ->

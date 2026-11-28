@@ -160,7 +160,9 @@ data class ServerPlaybackRequest(
 )
 
 data class ServerPlayerCapabilities(
-    val allowDirectPlay: Boolean = true
+    val allowDirectPlay: Boolean = true,
+    // Plex: false asks for a full transcode, for a direct stream (same video, new container) that failed too.
+    val allowDirectStream: Boolean = true
 )
 
 enum class ServerPlayMethod(val wireName: String) {

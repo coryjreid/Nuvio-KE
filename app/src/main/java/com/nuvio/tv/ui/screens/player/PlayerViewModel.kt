@@ -3,6 +3,7 @@ package com.nuvio.tv.ui.screens.player
 import com.nuvio.tv.core.player.AudioOutputMode
 import com.nuvio.tv.core.player.DolbyVisionConversionStats
 import com.nuvio.tv.core.player.DoviBridge
+import com.nuvio.tv.core.player.startServerReporting // Plex:
 import android.content.Context
 import android.os.Debug
 import androidx.lifecycle.SavedStateHandle
@@ -152,6 +153,10 @@ class PlayerViewModel @Inject constructor(
         savedStateHandle = savedStateHandle,
         scope = viewModelScope
     )
+
+    init {
+        controller.startServerReporting() // Plex: tells the Plex server what this player is doing
+    }
 
     /** Whether a preferred source can be kept for what is playing (Spec 65 P6): its content id is known. */
     val canPreferSource: Boolean = controller.contentId != null
