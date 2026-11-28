@@ -617,6 +617,7 @@ private fun PlayerRuntimeController.persistSelectedStreamForReuse(
     headers: Map<String, String>
 ) {
     val key = streamCacheKey ?: return
+    if (stream.serverTarget != null) return // Plex: a server url ends with its session
     val streamName = (stream.name?.takeIf { it.isNotBlank() } ?: stream.addonName).takeIf { it.isNotBlank() }
         ?: title
 
@@ -733,6 +734,8 @@ internal fun PlayerRuntimeController.switchToSourceStream(
     if (openExternalStreamInBrowser(stream = stream, fromEpisodePanel = false)) {
         return
     }
+    // Plex: a server copy gets its url from the server first.
+    if (switchToServerStreamIfNeeded(stream, fromEpisodePanel = false) { switchToSourceStream(it, resetFailoverBudget) }) return
 
     if (stream.isTorrent()) {
         switchToTorrentSourceStream(stream, resetFailoverBudget)
@@ -1142,6 +1145,8 @@ internal fun PlayerRuntimeController.switchToEpisodeStream(
     if (openExternalStreamInBrowser(stream = stream, fromEpisodePanel = true)) {
         return
     }
+    // Plex: a server copy gets its url from the server first.
+    if (switchToServerStreamIfNeeded(stream, fromEpisodePanel = true) { switchToEpisodeStream(it, forcedTargetVideo, isAutoPlay) }) return
 
     if (stream.isTorrent()) {
         switchToTorrentEpisodeStream(stream, forcedTargetVideo, isAutoPlay)

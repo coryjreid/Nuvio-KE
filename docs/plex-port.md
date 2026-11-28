@@ -45,7 +45,8 @@ Conflicts only appear where we added Plex hooks. Build, then `git push`.
 | --- | --- | --- |
 | 0. Foundation | Server layer and Plex provider compile in KE, nothing visible | Done, merged into `feature/plex` |
 | 1. Sign-in | Plex under Settings > Integration, PIN sign-in | Done, merged into `feature/plex` (tested on the TV 2026-11-27) |
-| 2. Play from Plex | Plex copies in the stream list, playback reported to Plex | Not started |
+| 2. Play from Plex | Plex copies in the stream list, playback reported to Plex | Done, merged into `feature/plex` (tested on the Android TV emulator 2026-11-28; real-TV test pending) |
+| 2.1 Plex playback polish | Cosmetic fixes found in Phase 2 testing (see Phase 2.1 below) | Not started |
 | 3. Browse libraries | Plex rows on Home, Library, Search | Not started |
 | 4. Watched sync | Watched state both ways | Not started |
 
@@ -66,6 +67,8 @@ Missing in KE that the server layer imports (resolved in Phase 0, see the log): 
 | --- | --- | --- | --- |
 | 2026-11-27 | Phase 0: server layer and Plex provider | see below | NuvioTV `10ce212e1`, branch `plex/0-foundation` |
 | 2026-11-27 | Phase 1: Plex sign-in under Settings > Integration | see below | NuvioTV `10ce212e1`, branch `plex/1-signin` |
+| 2026-11-28 | Phase 2: Plex copies in the stream list, playback, reporting | see below | NuvioTV `10ce212e1`, branch `plex/2-playback` |
+| (planned) | Phase 2.1: cosmetic fixes found in Phase 2 testing | none yet | see "Phase 2.1" below |
 
 ### Phase 0 details (2026-11-27, NuvioTV `10ce212e1`)
 
@@ -154,3 +157,103 @@ are new for KE's layout.
 
 Not copied: `ServerSignInDialog.kt` (address and password, Jellyfin/Emby), the Silo files, and NuvioTV's
 `R.raw.plex_logo` (KE rows use Material icons).
+
+### Phase 2 details (2026-11-28, NuvioTV `10ce212e1`)
+
+Copied and trimmed:
+
+- `core/player/PlayerRuntimeControllerServer.kt` (new) from NuvioTV `ui/screens/player/PlayerRuntimeControllerServer.kt`:
+  `reportServerPlayback`, `stopServerPlayback`, `isServerStream`, `newerServerProgress`, `prepareServerStream`,
+  `tryServerFallback`, plus a KE-only helper `switchToServerStreamIfNeeded` for in-player picks. Left out for now:
+  audio and subtitle switching for transcodes (`selectServerAudio`, `selectServerSubtitle`, `clearServerSubtitle`,
+  the server track lists in the UI state), `serverPlaybackSummary` for the stats overlay, and the Usenet/plugin
+  helpers. `newerServerProgress` builds its own `WatchProgress` when Nuvio has none (NuvioTV's `currentWatchProgress`
+  doesn't exist in KE).
+
+Hand edits in KE (marked `// Plex:`):
+
+- `data/repository/StreamRepositoryImpl.kt`: injects `ServerStreams`; each server source is one more job feeding the
+  addons' result channel (counted in `totalJobs`, named in the tried-sources list for the failure message); a server
+  id (Phase 3) skips the addons; `serverStreams.revision` is part of the search-session key; `serverTarget?.key()` in
+  `dedupKey`. The two tests that build the repository pass a relaxed `ServerStreams` mock.
+- `core/player/StreamAutoPlaySelector.kt`: server copies always count as playable, as installed, and pass the addon
+  allow-list (NuvioTV's three checks).
+- `ui/screens/stream/StreamScreenViewModel.kt`: injects `ServerPlayback`; `serverPlaybackInfoFor(stream)` calls
+  `prepare` and returns the playback info with the server's url, headers and subtitles. It shows KE's hand-off status
+  ("Starting <server>…") while it waits, takes it down on failure or on return to the screen, and never puts the url in
+  the reuse-last-link cache (it ends with the server session).
+- `ui/screens/stream/StreamScreen.kt`: both press paths (auto-play and a manual pick) call it for streams with a
+  `serverTarget`; a failure shows a toast and the list. Every other stream takes the old path unchanged.
+- `ui/screens/player/PlayerViewModel.kt`, `core/player/PlayerRuntimeController.kt`: `ServerPlayback` passed into the
+  controller; `reportedServerUrl` and `serverPrepareJob` fields; `onCleared` stops the report.
+- `core/player/PlayerRuntimeControllerPlaybackEvents.kt`: no Plex hooks any more; reporting moved to its own loop (see the fixes below).
+- `core/player/PlayerRuntimeControllerObservers.kt`: both saved-progress loads go through `newerServerProgress`; the
+  player's own link-cache write skips server urls.
+- `core/player/PlayerRuntimeControllerStreams.kt`: `switchToSourceStream` and `switchToEpisodeStream` prepare a server
+  copy first (in-player Sources and Episodes panels, next episode); `persistSelectedStreamForReuse` skips server copies.
+- `core/player/PlayerRuntimeControllerErrorRecovery.kt`: `advanceToNextLiveSource` tries `tryServerFallback()` first, so a
+  failed Plex direct play becomes a transcode before KE moves to another source. Every failover rung goes through it.
+
+Not needed in KE: `PrefetchSelectionSupplier` (it only pre-warms a url, and a server copy has none until it plays) and
+a flag through navigation (the player knows a server url from `ServerPlayback` itself).
+
+Still deferred: the two `ServerPlaybackTest` cases (`catalogMetadataListsServerFilesFirst`,
+`autoplayCanChooseServerCandidates`). KE's `StreamAutoPlaySelector` has no plugins, so `selectedPlugins` will never
+exist; `preferredNames` comes with Phase 3, when "use server metadata" exists.
+
+Known gaps to watch in testing: the automatic failover never picks a Plex copy as the next source (its url is empty
+until prepared); KE's engine failover may retry the same Plex url in mpv; the "Last played" marker doesn't mark Plex rows.
+
+Fixes after the first emulator test (2026-11-28):
+
+- Reporting runs in its own one-second loop (`startServerReporting`, started from `PlayerViewModel`) instead of
+  KE's progress job, which KE stops while paused (mpv): PAUSE and RESUME never reached Plex.
+- The direct-play fallback is a ladder: direct play, then direct stream (new container, same video), then a full
+  transcode (`ServerPlayerCapabilities.allowDirectStream`, Plex `directStream=0`). A device that can't decode the video
+  (the emulator and 10-bit HEVC) failed the direct stream too. Touches the Phase 0 files `ServerModels.kt`,
+  `ServerPlayback.kt` and `plex/PlexProvider.kt` (marked `// Plex:`); new test
+  `PlexProviderTest.aFullTranscodeTurnsDirectStreamOff`.
+
+Fixes after the second emulator test (2026-11-28, emulator at 1080p):
+
+- `PlayerRuntimeController.stopAndRelease` sends the STOP before the player is released. Pressing Back twice
+  quickly used to report the stop at 0 ms, because `releasePlayer` resets the position first.
+- `PlayerNetworkTestHold.kt` and `PlayerRuntimeControllerInitialization.kt` (`withPerPlayNetwork`): Plex streams skip
+  KE's per-service network test and the per-film network row. A `*.plex.direct` name looks like a public host to
+  `qualifiesForNetworkRule`, so a large Plex file held the start for the 13-step speed sweep (about 35 s).
+- `plex/PlexProvider.kt`: the full-transcode fallback sends `PROFILE_EXTRA_H264` (video H.264 only). With
+  `h264,hevc` on offer, Plex re-encoded a 10-bit HEVC file to 10-bit HEVC, which the same decoder refused again.
+  Direct stream keeps `PROFILE_EXTRA`. `PlexProviderTest.aFullTranscodeTurnsDirectStreamOff` checks the header.
+
+Checked and working on the emulator: Plex rows in episode and movie stream lists, direct play, the fallback ladder
+ending in an H.264 transcode, START / PAUSE / RESUME / STOP reports, resume from saved progress through every fallback
+attempt, the next-episode prompt and its Plex copy, and no `X-Plex-Token` in logcat. Saved progress under 2% of the
+runtime doesn't resume; that is KE's general `WatchProgress.STARTED_THRESHOLD`, not a Plex bug. A STOP logged at 0 ms
+for a failed attempt is not sent to Plex (`PlexProvider.report` skips the timeline for a play that never started).
+Not yet tested on the real TV (Cory, 2026-11-28: TV testing paused for now).
+
+## Phase 2.1 (planned): cosmetic fixes
+
+Found while testing Phase 2 on the emulator. Playback and reporting already work; these only change what the screen
+shows. To do on a `plex/2.1-cosmetics` branch cut from `feature/plex`.
+
+1. **Player badges describe the source file, not the stream.** During a transcode the badges still read
+   "1080p · HDR10 · E-AC-3 5.1 · 2.1 GB" while the stream is H.264 SDR. Even in direct play, a 720p SDR Simpsons
+   episode showed "480p" and "HDR10". The badges should come from the stream actually playing (resolution, codec,
+   HDR, audio) and drop the file size for a transcode.
+2. **Episode title missing in the player after a Plex pick from the next-episode prompt.** S1E1 showed
+   "S1 E1 · Simpsons Roasting on an Open …"; S1E2 (picked from the next-episode prompt) showed only "S1 E2".
+3. **"Starting stream…" screen during a long seek.** Seeking far ahead in a Plex direct play brought back the
+   pre-play "Starting stream… · Plex · <server>" screen until the new position buffered, instead of the player's
+   normal buffering spinner.
+4. **A word from the file name shown as a stream-row tag.** Plex rows show a third chip taken from the file name
+   ("Simpsons", "Bart", "Homer" for "The Simpsons - S01E03 - Homer's Odyssey.mkv"), presumably parsed as a release
+   group. Plex rows should show no such tag.
+5. **"Last played" marker doesn't mark Plex rows** (noted as a known gap in Phase 2).
+
+Not cosmetic, noted for later (not part of 2.1 unless Cory decides otherwise):
+
+- A long seek is reported to Plex as a PAUSE followed by a RESUME at the new position.
+- Plex titles resume only past KE's 2% threshold; Plex's own apps resume from almost any point. Consider a lower
+  threshold for Plex items.
+- Audio and subtitle switching during a transcode, and the stats line (`serverPlaybackSummary`), are not ported yet.

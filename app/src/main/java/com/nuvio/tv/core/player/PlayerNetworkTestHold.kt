@@ -42,6 +42,7 @@ internal suspend fun PlayerRuntimeController.holdForNetworkTestIfDue(
     headers: Map<String, String>
 ): ServiceNetworkTestRunner.Result? {
     if (url == networkTestHeldUrl || _exoPlayer != null) return null
+    if (isServerStream) return null // Plex: a home media server is not an internet service to tune for
     if (!qualifiesForNetworkRule(url, currentVideoSize, isTorrentStream)) return null
     val requestKey = serviceKeyOf(url) ?: return null
     if (requestKey in networkTestHeldServices) return null

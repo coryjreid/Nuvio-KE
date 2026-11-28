@@ -71,6 +71,7 @@ class PlayerRuntimeController(
     internal val streamBadgePresentation: com.nuvio.tv.core.streams.StreamBadgePresentation,
     internal val tvRecommendationManager: com.nuvio.tv.core.recommendations.TvRecommendationManager,
     internal val watchCountDataStore: com.nuvio.tv.data.local.WatchCountDataStore,
+    internal val serverPlayback: com.nuvio.tv.data.mediaserver.ServerPlayback, // Plex: see PlayerRuntimeControllerServer.kt
     savedStateHandle: SavedStateHandle,
     internal val scope: CoroutineScope
 ) {
@@ -252,6 +253,9 @@ class PlayerRuntimeController(
     fun getCurrentHeaders(): Map<String, String> = currentHeaders
 
     fun stopAndRelease() {
+        // Plex: report the stop while the position is known; releasePlayer resets it to 0, and the
+        // report loop, still running until onCleared, would tell the server 0.
+        stopServerPlayback()
         // nt33: the diagnostics record persists at FIRST FRAME, and on a mid-episode
         // back-out no later persist runs at all (BUFFER_SUMMARY absent across the
         // 8 Aug captures proves the natural-end path is skipped), so under AFR -
@@ -685,6 +689,10 @@ class PlayerRuntimeController(
     internal var liveEdgeFixCount: Int = 0
     internal var consecutiveAutoPlayCount: Int = 0
     internal var errorRetryJob: Job? = null
+    // Plex: the server url being reported to its server, and an in-player pick being prepared.
+    internal var reportedServerUrl: String? = null
+    internal var serverPrepareJob: Job? = null
+    internal var serverReportJob: Job? = null
     // Spec 21 P7-R2: the pending scheduleDeferredPlayerReinitialize rebuild; releasePlayer cancels it.
     internal var deferredReinitJob: Job? = null
     internal var stableProgressResetJob: Job? = null
@@ -885,6 +893,8 @@ class PlayerRuntimeController(
 
     fun onCleared() {
         if (PlaybackConnectionEvents.stepClock === stepClock) PlaybackConnectionEvents.stepClock = null
+        serverPrepareJob?.cancel() // Plex:
+        stopServerPlayback() // Plex: the server stops showing it as playing
         releasePlayer(flushPlaybackState = true)
         stopTorrentStream()
         shutdownTorrServerAfterSession(torrentSession, torrentService)

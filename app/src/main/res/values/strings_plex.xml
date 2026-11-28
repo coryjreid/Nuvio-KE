@@ -70,4 +70,6 @@
     <string name="servers_status_disabled">Disabled</string>
     <string name="servers_status_auth">Sign in again</string>
     <string name="servers_status_unreachable">Server unavailable</string>
+    <!-- Phase 2: playback -->
+    <string name="servers_playback_preparing">Starting %1$s…</string>
 </resources>

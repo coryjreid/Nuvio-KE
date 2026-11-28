@@ -207,7 +207,8 @@ class AnimeTypeRoutingTest {
             api = api,
             addonRepository = addonRepository,
             profileManager = profileManager,
-            healthStore = mockk(relaxed = true)
+            healthStore = mockk(relaxed = true),
+            serverStreams = mockk(relaxed = true)
         )
 
         withTimeout(5_000) {

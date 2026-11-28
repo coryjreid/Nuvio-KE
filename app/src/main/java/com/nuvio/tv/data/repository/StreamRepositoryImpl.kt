@@ -12,6 +12,10 @@ import com.nuvio.tv.core.stream.missingUpstreamsText
 import com.nuvio.tv.data.mapper.gatewayErrorUpstream
 import com.nuvio.tv.data.mapper.isGatewayStatusRow
 import com.nuvio.tv.data.mapper.toListedStreams
+import com.nuvio.tv.data.mediaserver.ServerStreamSource // Plex:
+import com.nuvio.tv.data.mediaserver.ServerStreams // Plex:
+import com.nuvio.tv.data.mediaserver.messageRes // Plex:
+import com.nuvio.tv.data.mediaserver.serverFailure // Plex:
 import com.nuvio.tv.data.remote.api.AddonApi
 import com.nuvio.tv.domain.model.Addon
 import com.nuvio.tv.domain.model.AddonStreams
@@ -78,7 +82,8 @@ class StreamRepositoryImpl @Inject constructor(
     private val api: AddonApi,
     private val addonRepository: AddonRepository,
     private val profileManager: ProfileManager,
-    private val healthStore: AddonHealthStore
+    private val healthStore: AddonHealthStore,
+    private val serverStreams: ServerStreams // Plex: signed-in media servers as stream sources
 ) : StreamRepository {
 
     /**
@@ -126,13 +131,15 @@ class StreamRepositoryImpl @Inject constructor(
         forceRefresh: Boolean
     ): Flow<NetworkResult<List<AddonStreams>>> = flow {
         val sourceConfiguration = captureSourceConfiguration()
+        // Plex: an id that points at a server item (Phase 3 browsing) is answered by the server alone.
+        val isNativeServerRequest = serverStreams.isNativeRequest(videoId)
         val requestKey = StreamSearchRequestKey(
             profileId = sourceConfiguration.profileId,
             type = type.lowercase(),
             videoId = videoId,
             season = season,
             episode = episode,
-            sourceConfiguration = buildSourceConfigurationKey(sourceConfiguration.addons)
+            sourceConfiguration = buildSourceConfigurationKey(sourceConfiguration.addons, serverStreams.revision) // Plex: revision
         )
 
         emitAll(
@@ -143,7 +150,8 @@ class StreamRepositoryImpl @Inject constructor(
                 fetchStreamsFromAllSources(
                     type = type,
                     videoId = videoId,
-                    addons = sourceConfiguration.addons
+                    addons = if (isNativeServerRequest) emptyList() else sourceConfiguration.addons, // Plex:
+                    serverSources = serverStreams.sources(type, videoId, season, episode, forceRefresh) // Plex:
                 )
             }
         )
@@ -168,7 +176,8 @@ class StreamRepositoryImpl @Inject constructor(
     private fun fetchStreamsFromAllSources(
         type: String,
         videoId: String,
-        addons: List<Addon>
+        addons: List<Addon>,
+        serverSources: List<ServerStreamSource> = emptyList() // Plex:
     ): Flow<NetworkResult<List<AddonStreams>>> = flow {
         emit(NetworkResult.Loading)
         // P0 instrument: whole-scrape wall time. Grep anchor: SCRAPE_TOTAL.
@@ -180,7 +189,8 @@ class StreamRepositoryImpl @Inject constructor(
                 addon.streamRequestType(type, videoId)?.let { requestType -> addon to requestType }
             }
 
-            val attemptedAddonNames = streamAddons.map { (addon, _) -> addon.displayName }
+            val attemptedAddonNames = streamAddons.map { (addon, _) -> addon.displayName } +
+                serverSources.map { it.name } // Plex:
             val attemptedFailures = java.util.Collections.synchronizedList(
                 mutableListOf<StreamAttemptFailure>()
             )
@@ -195,7 +205,7 @@ class StreamRepositoryImpl @Inject constructor(
                 // Track number of pending jobs; the last addon job's finally
                 // closes the channel. With no stream addons nothing would ever
                 // close it, so close up front and let the drain loop fall through.
-                val totalJobs = streamAddons.size
+                val totalJobs = streamAddons.size + serverSources.size // Plex: + server sources
                 val completedJobs = java.util.concurrent.atomic.AtomicInteger(0)
                 if (totalJobs == 0) resultChannel.close()
 
@@ -325,6 +335,36 @@ class StreamRepositoryImpl @Inject constructor(
                     }
                 }
 
+                // Plex: one job per signed-in server, feeding the same channel as the addons.
+                serverSources.forEach { source ->
+                    launch {
+                        try {
+                            val streams = source.load()
+                            if (streams.isNotEmpty()) {
+                                resultChannel.send(AddonStreams(addonName = source.name, addonLogo = null, streams = streams))
+                            } else {
+                                attemptedFailures += StreamAttemptFailure(
+                                    addonName = source.name,
+                                    kind = StreamFailureKind.MISSING,
+                                    detail = context.getString(R.string.stream_error_detail_no_streams_for_id)
+                                )
+                            }
+                        } catch (e: Exception) {
+                            if (e is CancellationException) throw e
+                            Log.w(TAG, "Server source ${source.name} failed: ${e.serverFailure()}")
+                            attemptedFailures += StreamAttemptFailure(
+                                addonName = source.name,
+                                kind = StreamFailureKind.REQUEST_FAILED,
+                                detail = context.getString(e.serverFailure().messageRes())
+                            )
+                        } finally {
+                            if (completedJobs.incrementAndGet() >= totalJobs) {
+                                resultChannel.close()
+                            }
+                        }
+                    }
+                }
+
                 // Emit results as they arrive, greedily draining whatever has
                 // already queued so groups that landed together share one emission.
                 // tryReceive never blocks, so a lone arrival is emitted immediately.
@@ -370,11 +410,12 @@ class StreamRepositoryImpl @Inject constructor(
         }
     }
 
-    private fun buildSourceConfigurationKey(addons: List<Addon>): String = buildString {
+    private fun buildSourceConfigurationKey(addons: List<Addon>, serverRevision: Int): String = buildString {
         append("addons:")
         addons.forEach { addon ->
             append("|addon:").append(addon)
         }
+        append("|servers:").append(serverRevision) // Plex: a server sign-in or library change starts a new search
     }.sha256()
 
     private fun String.sha256(): String =
@@ -453,6 +494,7 @@ class StreamRepositoryImpl @Inject constructor(
             ?: url
             ?: externalUrl
             ?: ytId
+            ?: serverTarget?.key() // Plex: each server copy is its own entry
             ?: "${addonName}:${name}:${title}"
 
     /**
