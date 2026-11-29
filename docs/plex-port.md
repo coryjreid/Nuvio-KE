@@ -48,7 +48,7 @@ Conflicts only appear where we added Plex hooks. Build, then `git push`.
 | 2. Play from Plex | Plex copies in the stream list, playback reported to Plex | Done, merged into `feature/plex` (tested on the Android TV emulator 2026-11-28; real-TV test pending) |
 | 2.1 Plex playback polish | Cosmetic fixes found in Phase 2 testing (see Phase 2.1 below) | Done 2026-11-28 (emulator), branch plex/2.1-cosmetics |
 | 3. Browse libraries | Plex rows on Home, Library, Search | Done 2026-11-28 (emulator), merged into `feature/plex` |
-| 4. Watched sync | Watched state both ways | Written 2026-11-29 on `plex/4-sync`, waiting for build and emulator test |
+| 4. Watched sync | Watched state both ways | Done 2026-11-28 (emulator), merged into `feature/plex` |
 
 Decided 2026-11-27: sign-in comes before playback; syncing the server list through the Nuvio
 account (`core/sync/MediaServerSyncService.kt`) is left out, so sign in on each TV.
@@ -384,6 +384,20 @@ Fix after the first emulator test (2026-11-28, Cory: "changes in Plex are not se
   has a watched item or a completed progress entry, and marking watched in Nuvio writes both), and an unplayed Plex
   item that has a resume position (a rewatch in progress) doesn't clear a mark.
 - Plex changes still show when a title's details open (or the Library hero loads them), not on Home by themselves.
+
+Emulator test with Cory (2026-11-28, **Use addon metadata** and **Import watch progress** on):
+
+- Plex to Nuvio: marking and unmarking a movie (icon changed on screen) and an episode (log), a paused episode's
+  resume position (log).
+- Nuvio to Plex: marking and unmarking an episode (Cory checked in Plex); the unmark did not come back on reopening.
+- A Plex unwatch of a mark made in Nuvio (log).
+- Short idle check, about 5 minutes: no repeated marks or imports, no crash. This build logs no Plex requests, so it
+  doesn't prove there was no traffic.
+- "Log" means the import line was logged; the episode card was not confirmed on screen in the session log checks.
+- Not tested: a rewatch in progress in Plex, Plex-only titles with the final build, a real TV.
+
+Possible next step: live updates, so Plex changes show without reopening a title (a Plex websocket, or a periodic
+re-check while a details page is open).
 
 Strings: 4 more in `strings_plex.xml` (NuvioTV's wording).
 
