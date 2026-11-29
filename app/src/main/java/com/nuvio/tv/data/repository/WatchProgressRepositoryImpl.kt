@@ -11,6 +11,9 @@ import android.util.Log
 import com.nuvio.tv.data.local.ContinueWatchingSettingsDataStore
 import com.nuvio.tv.data.local.WatchProgressPreferences
 import com.nuvio.tv.data.local.WatchedItemsPreferences
+import com.nuvio.tv.data.mediaserver.ServerItemRef // Plex:
+import com.nuvio.tv.data.mediaserver.ServerWatchMark // Plex:
+import com.nuvio.tv.data.mediaserver.ServerWatched // Plex:
 import com.nuvio.tv.core.util.parseRuntimeMinutes
 import com.nuvio.tv.domain.model.WatchProgress
 import com.nuvio.tv.domain.model.WatchedItem
@@ -116,6 +119,9 @@ class WatchProgressRepositoryImpl @Inject constructor(
     private val tmdbService: TmdbService,
     private val profileManager: com.nuvio.tv.core.profile.ProfileManager,
     private val tvRecommendationManager: TvRecommendationManager,
+    // Plex: sends watched/unwatched marks to Plex (NuvioTV injects ServerWatched here). Lazy and nullable so
+    // KE's tests that build the repository without it still compile.
+    private val serverWatched: dagger.Lazy<ServerWatched>? = null,
 ) : WatchProgressRepository {
     companion object {
         private const val TAG = "WatchProgressRepo"
@@ -512,8 +518,11 @@ class WatchProgressRepositoryImpl @Inject constructor(
     override suspend fun removeFromHistory(contentId: String, season: Int?, episode: Int?) {
         val profileId = profileManager.activeProfileId.value
         val remoteDeleteKeys = resolveRemoteDeleteKeys(contentId, season, episode, profileId = profileId)
+        // Plex: read the episode's server id before its progress entry (which holds it) is removed.
+        val serverMarks = serverWatchMarks(contentId, listOf(season to episode), profileId)
         watchProgressPreferences.removeProgress(contentId, season, episode, profileId = profileId)
         watchedItemsPreferences.unmarkAsWatched(contentId, season, episode, profileId = profileId)
+        syncServerWatched(serverMarks, played = false, profileId = profileId) // Plex:
         if (authManager.isAuthenticated && remoteDeleteKeys.isNotEmpty()) {
             watchProgressSyncService.deleteFromRemote(remoteDeleteKeys, profileId = profileId)
                 .onFailure { error ->
@@ -536,8 +545,10 @@ class WatchProgressRepositoryImpl @Inject constructor(
     ) {
         if (episodes.isEmpty()) return
         val profileId = profileManager.activeProfileId.value
+        val serverMarks = serverWatchMarks(contentId, episodes, profileId) // Plex: before the progress is removed
         watchProgressPreferences.removeProgressBatch(contentId, episodes, profileId = profileId)
         watchedItemsPreferences.unmarkAsWatchedBatch(contentId, episodes, profileId = profileId)
+        syncServerWatched(serverMarks, played = false, profileId = profileId) // Plex:
         val remoteDeleteKeys = episodes.map { (season, episode) ->
             watchProgressKey(contentId, season, episode)
         } + contentId
@@ -563,6 +574,7 @@ class WatchProgressRepositoryImpl @Inject constructor(
         watchProgressPreferences.markAsCompleted(progress, profileId = profileId)
         val watchedItem = progress.toWatchedItem(watchedAt = now)
         watchedItemsPreferences.markAsWatched(watchedItem, profileId = profileId)
+        syncServerWatched(listOf(progress.toServerWatchMark()), played = true, profileId = profileId) // Plex:
         triggerRemoteSync(profileId = profileId)
         triggerWatchedItemsSync(listOf(watchedItem), profileId = profileId)
         pruneWatchNext(listOf(WatchNextRemoval(progress.contentId, progress.season, progress.episode)))
@@ -580,9 +592,76 @@ class WatchProgressRepositoryImpl @Inject constructor(
         watchProgressPreferences.markAsCompletedBatch(progressList, profileId = profileId)
         val watchedItems = progressList.map { progress -> progress.toWatchedItem(watchedAt = now) }
         watchedItemsPreferences.markAsWatchedBatch(watchedItems, profileId = profileId)
+        syncServerWatched(progressList.map { it.toServerWatchMark() }, played = true, profileId = profileId) // Plex:
         triggerRemoteSync(profileId = profileId)
         triggerWatchedItemsSync(watchedItems, profileId = profileId)
         pruneWatchNext(progressList.map { WatchNextRemoval(it.contentId, it.season, it.episode) })
+    }
+
+    // Plex: from NuvioTV WatchProgressRepositoryImpl.syncServerWatched (10ce212e1). `apply` writes marks of
+    // Plex titles (srv1: ids) to their server and undoes the local change if that fails; `mirror` finds addon
+    // titles on servers with "Use addon metadata" on and marks the match there. Neither writes local history,
+    // and an import (ServerUserStateProjection) never comes through here, so there is no loop.
+    private fun syncServerWatched(marks: List<ServerWatchMark>, played: Boolean, profileId: Int) {
+        if (marks.isEmpty()) return
+        val watched = serverWatched?.get() ?: return
+        watched.apply(marks, played) { failed -> restoreServerWatched(failed, played, profileId) }
+        watched.mirror(marks, played)
+    }
+
+    // Plex: from NuvioTV (10ce212e1): a write Plex refused is undone locally, so both sides agree again.
+    private suspend fun restoreServerWatched(failed: List<ServerWatchMark>, played: Boolean, profileId: Int) {
+        if (!played) {
+            watchedItemsPreferences.markAsWatchedBatch(
+                failed.map { WatchedItem(it.contentId, it.contentType, "", it.season, it.episode, System.currentTimeMillis()) },
+                profileId = profileId
+            )
+            return
+        }
+        failed.forEach { mark ->
+            watchedItemsPreferences.unmarkAsWatched(mark.contentId, mark.season, mark.episode, profileId = profileId)
+            watchProgressPreferences.removeProgress(mark.contentId, mark.season, mark.episode, profileId = profileId)
+        }
+    }
+
+    private fun WatchProgress.toServerWatchMark() = ServerWatchMark(contentId, contentType, videoId, season, episode)
+
+    /**
+     * Plex: marks for an unwatch. KE's removeFromHistory calls carry no episode video id (NuvioTV's do), and a
+     * Plex episode is written by its own server id, so take it from the cached Plex details or the episode's
+     * saved progress. A Plex episode with neither is skipped (logged). Addon titles need no video id: the
+     * mirror looks them up by title id, season and episode.
+     */
+    private suspend fun serverWatchMarks(
+        contentId: String,
+        episodes: List<Pair<Int?, Int?>>,
+        profileId: Int
+    ): List<ServerWatchMark> {
+        if (serverWatched == null) return emptyList()
+        val isServer = ServerItemRef.isServerId(contentId)
+        val videos = if (isServer) metaRepository.getCachedMeta("series", contentId)?.videos.orEmpty() else emptyList()
+        val progress = if (isServer) watchProgressPreferences.getAllRawEntries(profileId).values.filter { it.contentId == contentId } else emptyList()
+        return episodes.mapNotNull { (season, episode) ->
+            if (season == null && episode == null) {
+                // A whole title. For a Plex show this writes nothing (ServerWatched only writes movies and episodes).
+                val type = progress.firstOrNull()?.contentType
+                    ?: watchedItemsPreferences.getAllItems(profileId).firstOrNull { it.contentId == contentId }?.contentType
+                    ?: "movie"
+                return@mapNotNull ServerWatchMark(contentId, type, contentId, null, null)
+            }
+            val videoId = if (isServer) {
+                videos.firstOrNull { it.season == season && it.episode == episode }?.id
+                    ?: progress.firstOrNull { it.season == season && it.episode == episode }?.videoId
+                        ?.takeIf { ServerItemRef.isServerId(it) }
+                    ?: run {
+                        Log.w(TAG, "No Plex id for S${season}E$episode; not unmarked on the server")
+                        return@mapNotNull null
+                    }
+            } else {
+                null
+            }
+            ServerWatchMark(contentId, "series", videoId, season, episode)
+        }
     }
 
     private fun WatchProgress.toWatchedItem(watchedAt: Long = System.currentTimeMillis()): WatchedItem =

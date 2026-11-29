@@ -48,7 +48,7 @@ Conflicts only appear where we added Plex hooks. Build, then `git push`.
 | 2. Play from Plex | Plex copies in the stream list, playback reported to Plex | Done, merged into `feature/plex` (tested on the Android TV emulator 2026-11-28; real-TV test pending) |
 | 2.1 Plex playback polish | Cosmetic fixes found in Phase 2 testing (see Phase 2.1 below) | Done 2026-11-28 (emulator), branch plex/2.1-cosmetics |
 | 3. Browse libraries | Plex rows on Home, Library, Search | Done 2026-11-28 (emulator), merged into `feature/plex` |
-| 4. Watched sync | Watched state both ways | Not started |
+| 4. Watched sync | Watched state both ways | Written 2026-11-29 on `plex/4-sync`, waiting for build and emulator test |
 
 Decided 2026-11-27: sign-in comes before playback; syncing the server list through the Nuvio
 account (`core/sync/MediaServerSyncService.kt`) is left out, so sign in on each TV.
@@ -70,6 +70,7 @@ Missing in KE that the server layer imports (resolved in Phase 0, see the log): 
 | 2026-11-28 | Phase 2: Plex copies in the stream list, playback, reporting | see below | NuvioTV `10ce212e1`, branch `plex/2-playback` |
 | 2026-11-28 | Phase 2.1: cosmetic fixes found in Phase 2 testing | none | branch plex/2.1-cosmetics, see "Phase 2.1" below |
 | 2026-11-28 | Phase 3: Plex libraries on Home, Library, Search, Discover; Plex-only titles | see "Phase 3" below | NuvioTV `10ce212e1`, branch `plex/3-browse` |
+| 2026-11-29 | Phase 4: watched marks to Plex, Plex watch state into Nuvio, the two per-server switches | see "Phase 4" below | NuvioTV `10ce212e1`, branch `plex/4-sync` |
 
 ### Phase 0 details (2026-11-27, NuvioTV `10ce212e1`)
 
@@ -332,3 +333,46 @@ Fixes after the first emulator test (2026-11-28):
 
 Not ported: NuvioTV's `AmbientSlideLoader` (KE has no ambient screen), "use catalog metadata" switch (titles
 stay Plex-only; could come later), `preferredNames` autoplay (comes with that switch).
+
+## Phase 4: watched state sync (2026-11-29, NuvioTV `10ce212e1`)
+
+How it fits together:
+
+- **Nuvio to Plex.** Every watched or unwatched mark in Nuvio (finishing in the player, the details page
+  toggles, poster options, Home's mark watched) goes through `WatchProgressRepositoryImpl`, which now hands it
+  to `ServerWatched`. `apply` writes marks of Plex titles (`srv1:` ids) to their server; if Plex refuses, the
+  local mark is undone and a toast says so. `mirror` handles addon titles (IMDb/TMDB ids): on each server with
+  **Use addon metadata** on, it finds the same movie or episode and marks it there.
+- **Plex to Nuvio.** `ServerUserStateProjection` runs each time a Plex title's details load (its details page
+  opens). With **Import watch progress** on, it copies Plex's watched marks (both ways) and newer in-progress
+  positions into this profile's local history. It writes local storage only, so nothing is pushed back to Plex or
+  the Nuvio account and no loop can start. It does not scan whole libraries.
+- **Same show, one progress.** With **Use addon metadata** on, Plex rows show titles under their addon ids, so a
+  show watched from Plex and from an addon shares one progress and one set of watched marks (the Phase 3 note).
+  Off (the default, as in NuvioTV), Plex titles stay Plex-only (`srv1:` ids) with their own progress.
+
+New file: `data/mediaserver/ServerUserStateProjection.kt` (and its test) from NuvioTV. Changes: progress goes into
+`WatchProgressPreferences.saveProgressBatch` (KE's repository has no batch save; NuvioTV's call used
+`syncRemote = false`, which also only wrote local storage), watched items are read with `getAllItems(profileId)`.
+
+Hand edits in KE (marked `// Plex:`):
+
+- `NuvioApplication.kt`: injects and starts `ServerUserStateProjection` (NuvioTV line 103).
+- `data/repository/WatchProgressRepositoryImpl.kt`: `serverWatched` (nullable `dagger.Lazy`, so KE's four tests that
+  build the repository still compile); `syncServerWatched` and `restoreServerWatched` from NuvioTV; calls in
+  `markAsCompleted`, `markAsCompletedBatch`, `removeFromHistory`, `removeFromHistoryBatch`. KE's unwatch calls carry
+  no episode video id, so `serverWatchMarks` takes a Plex episode's id from the cached Plex details or its saved
+  progress (read before the progress is removed); an episode with neither is skipped and logged.
+- `data/local/WatchProgressPreferences.kt` (`mergeRemoteEntries`, `replaceWithRemoteEntries`) and
+  `data/local/WatchedItemsPreferences.kt` (`replaceWithRemoteItems`): an account download keeps this device's Plex-only
+  entries (NuvioTV's keeps). The push side was filtered in Phase 3.
+- `ui/screens/settings/plex/PlexSettingsViewModel.kt`, `PlexSettingsContent.kt`: per server, **Use addon metadata**
+  and **Import watch progress** switches after the server's on/off switch (NuvioTV `MediaServerSettingsScreen.kt`).
+
+Strings: 4 more in `strings_plex.xml` (NuvioTV's wording).
+
+Not ported: Plex-first ordering of the stream list when **Use addon metadata** is on (NuvioTV's
+`preferredServerNames` in `StreamAutoPlaySelector.orderAddonStreams`); Plex rows sit where KE's normal source order
+puts them. Importing Plex's watch state for addon-id titles: NuvioTV doesn't either (the projection only reads
+Plex-only titles).
+

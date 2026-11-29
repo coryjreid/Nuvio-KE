@@ -1,6 +1,5 @@
 // Plex: copied from NuvioTV ui/screens/settings/MediaServersViewModel.kt (10ce212e1) and trimmed to Plex:
-// no password sign-in (Jellyfin/Emby), no Silo, and no catalog-metadata or watch-state switches yet
-// (Phases 3 and 4 add those when something reads them).
+// no password sign-in (Jellyfin/Emby), no Silo. The catalog-metadata and watch-state switches came back in Phase 4.
 package com.nuvio.tv.ui.screens.settings.plex
 
 import androidx.lifecycle.ViewModel
@@ -59,6 +58,10 @@ class PlexSettingsViewModel @Inject constructor(
     }
 
     fun setEnabled(connectionId: String, enabled: Boolean) = repository.setEnabled(connectionId, enabled)
+
+    fun setCatalogMetadata(connectionId: String, enabled: Boolean) = repository.setCatalogMetadata(connectionId, enabled)
+
+    fun setImportWatchState(connectionId: String, enabled: Boolean) = repository.setImportWatchState(connectionId, enabled)
 
     fun setLibrarySelected(connectionId: String, libraryId: String, selected: Boolean) =
         repository.setLibrarySelected(connectionId, libraryId, selected)

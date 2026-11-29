@@ -79,4 +79,9 @@
     <string name="library_plex_failed_title">Couldn\'t load your Plex libraries</string>
     <string name="server_catalog_failed_title">Couldn\'t load this from Plex</string>
     <string name="server_catalog_failed_body">Check that the server is on, then try again.</string>
+    <!-- Phase 4: the per-server switches, NuvioTV res/values/strings_servers.xml (10ce212e1). -->
+    <string name="servers_catalog_metadata">Use addon metadata</string>
+    <string name="servers_catalog_metadata_description">Titles open with your addons\' details and sync like any other catalog title, with playback and watched marks still sent to %1$s. Some titles may not match or play if your addons number or identify them differently.</string>
+    <string name="servers_import_watch_state">Import watch progress</string>
+    <string name="servers_import_watch_state_description">Add titles you\'re watching in %1$s to Continue watching, along with its watched marks. Playback resumes from %1$s either way.</string>
 </resources>
