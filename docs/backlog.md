@@ -18,7 +18,7 @@ Status values: **Open** (not planned yet), **Planned**, **In progress**, **Done*
 | 3 | Plex copies first in the stream list when "Use addon metadata" is on | Small | Open |
 | 4 | Playback leftovers from Phase 2 | Medium | Open |
 | 5 | "Next up" picks the furthest watched episode, not the paused one | Small to medium | Open (question below) |
-| 6 | Take the newest upstream KE release, then merge `feature/plex` into `main` | Medium | Open (when Cory says Plex is done) |
+| 6 | Take the newest upstream KE release (1.3.0) | Medium | In progress (branch `sync/upstream-ke`) |
 | 7 | Titles that are not in Plex | - | Moved to F1 (Seerr) |
 
 ## 1. Live Plex updates and Plex read logging
@@ -83,14 +83,21 @@ part-way through.
 shows, or only for Plex shows? Changing it for all shows touches KE code that upstream also changes, so it may cause
 merge conflicts with future KE releases.
 
-## 6. Upstream KE release and merge into `main`
+## 6. Upstream KE release
 
-Our fork is based on KE 1.2.2 (`36f601f`). Before Plex goes into `main`:
+`feature/plex` was merged into `main` on 2026-11-28 (`03ccc4e`), so that half is done.
 
-1. Take the newest upstream KE release into `main` (steps in plex-port.md, "Taking a new upstream KE release").
-2. Merge `main` into `feature/plex` and fix conflicts where our `// Plex:` hooks are.
-3. Build and test on the emulator.
-4. Merge `feature/plex` into `main` once, when Cory says Plex is complete.
+Upstream KE 1.3.0 (`29c70d5`, versionCode 1475) is merged on branch `sync/upstream-ke` (merge `df293c4`), 19
+conflicts resolved. Waiting on a build and emulator test, then merge into `develop`.
+
+**Checks after 1.3.0:**
+
+- Simkl can match Plex-only titles by title and year, so they may be scrobbled or marked there, and unmarking may
+  not reach Simkl.
+- Content filters judge Plex-only titles on words and genres only.
+- A failed hand-picked Plex copy now tries transcoding, then stops at the error instead of trying another source
+  (upstream's new hand-pick rule).
+- Upstream now passes episode video ids when unmarking, and our Plex unmark could use them.
 
 ## 7. Titles that are not in Plex
 
@@ -101,7 +108,7 @@ Until F1 is built, the current "no streams" error for those titles stays as it i
 
 | # | Feature | Size | Status |
 | --- | --- | --- | --- |
-| F1 | Seerr: request movies and shows from inside the app | Large | Open |
+| F1 | Seerr: request movies and shows from inside the app | Large | Planned (all questions decided) |
 
 ## F1. Seerr integration: request movies and shows
 

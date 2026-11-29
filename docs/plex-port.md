@@ -20,9 +20,11 @@ Taking a new upstream KE release:
 
 ```powershell
 git fetch upstream
-git switch main
+git switch -c sync/upstream-ke develop
 git merge upstream/main
 ```
+
+Then build, test on the emulator, and merge the branch into `develop`.
 
 Conflicts only appear where we added Plex hooks. Build, then `git push`.
 
@@ -31,7 +33,7 @@ Conflicts only appear where we added Plex hooks. Build, then `git push`.
 | Repo | Commit | Date | Version |
 | --- | --- | --- | --- |
 | NuvioTV (source of the Plex code) | `10ce212e1` | 2026-11-27 | 1.2.0-beta.4+ (dev) |
-| Nuvio KE upstream (our fork's base) | `36f601f` | 2026-11-19 | 1.2.2 (versionCode 1442) |
+| Nuvio KE upstream (our fork's base) | `29c70d5` | 2026-11-27 | 1.3.0 (versionCode 1475) |
 
 ## Fork-level changes (not Plex)
 
