@@ -47,7 +47,7 @@ Conflicts only appear where we added Plex hooks. Build, then `git push`.
 | 1. Sign-in | Plex under Settings > Integration, PIN sign-in | Done, merged into `feature/plex` (tested on the TV 2026-11-27) |
 | 2. Play from Plex | Plex copies in the stream list, playback reported to Plex | Done, merged into `feature/plex` (tested on the Android TV emulator 2026-11-28; real-TV test pending) |
 | 2.1 Plex playback polish | Cosmetic fixes found in Phase 2 testing (see Phase 2.1 below) | Done 2026-11-28 (emulator), branch plex/2.1-cosmetics |
-| 3. Browse libraries | Plex rows on Home, Library, Search | In progress on `plex/3-browse` (see Phase 3 below) |
+| 3. Browse libraries | Plex rows on Home, Library, Search | Done 2026-11-28 (emulator), merged into `feature/plex` |
 | 4. Watched sync | Watched state both ways | Not started |
 
 Decided 2026-11-27: sign-in comes before playback; syncing the server list through the Nuvio
