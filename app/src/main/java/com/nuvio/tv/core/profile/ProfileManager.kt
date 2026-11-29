@@ -3,6 +3,7 @@ package com.nuvio.tv.core.profile
 import android.content.Context
 import com.nuvio.tv.R
 import com.nuvio.tv.data.local.ContinueWatchingEnrichmentCache
+import com.nuvio.tv.data.local.ProfileContentFilterStore
 import com.nuvio.tv.data.local.ProfileDataStore
 import com.nuvio.tv.data.local.ProfileDataStoreFactory
 import com.nuvio.tv.domain.model.UserProfile
@@ -24,6 +25,7 @@ class ProfileManager @Inject constructor(
     private val profileDataStore: ProfileDataStore,
     private val factory: ProfileDataStoreFactory,
     @param:ApplicationContext private val context: Context,
+    private val contentFilterStore: ProfileContentFilterStore,
     // Plex: stores holding per-profile sign-ins (the Plex server list); wiped when a profile is deleted.
     private val credentialStores: Set<@JvmSuppressWildcards ProfileScopedCredentialStore> = emptySet()
 ) {
@@ -126,6 +128,8 @@ class ProfileManager @Inject constructor(
         if (id == 1) return false
         if (profiles.value.none { it.id == id }) return false
         credentialStores.forEach { store -> store.removeProfile(id) } // Plex: forget this profile's Plex sign-in
+        // Spec 122: the primary must not keep previewing this id (a later profile may reuse it).
+        contentFilterStore.clearPreviewOf(id)
         deleteProfileData(id)
         profileDataStore.deleteProfile(id)
         return true

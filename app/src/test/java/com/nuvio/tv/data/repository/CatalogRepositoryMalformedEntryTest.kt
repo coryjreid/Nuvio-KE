@@ -42,6 +42,7 @@ class CatalogRepositoryMalformedEntryTest {
             wireJson = NetworkModule.provideWireJson(),
             activeRatingCap = testRatingCap(),
             ratingFilter = CatalogRatingFilter(mockk()),
+            contentFilter = noContentFilter(),
             serverCatalog = mockk(relaxed = true) // Plex:
         )
 
@@ -82,6 +83,7 @@ class CatalogRepositoryMalformedEntryTest {
             wireJson = NetworkModule.provideWireJson(),
             activeRatingCap = testRatingCap(),
             ratingFilter = CatalogRatingFilter(mockk()),
+            contentFilter = noContentFilter(),
             serverCatalog = mockk(relaxed = true) // Plex:
         )
 

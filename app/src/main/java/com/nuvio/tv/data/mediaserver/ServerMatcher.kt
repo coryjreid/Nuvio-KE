@@ -353,7 +353,6 @@ fun TrackingExternalIds.catalogIds(): List<String> = listOfNotNull(
     mal?.let { "mal:$it" },
     anilist?.let { "anilist:$it" },
     anidb?.let { "anidb:$it" },
-    trakt?.let { "trakt:$it" },
     simkl?.let { "simkl:$it" }
 )
 

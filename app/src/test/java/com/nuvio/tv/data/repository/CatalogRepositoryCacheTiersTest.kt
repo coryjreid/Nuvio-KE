@@ -44,6 +44,7 @@ class CatalogRepositoryCacheTiersTest {
             wireJson = wireJson,
             activeRatingCap = testRatingCap(),
             ratingFilter = CatalogRatingFilter(mockk()),
+            contentFilter = noContentFilter(),
             serverCatalog = mockk(relaxed = true) // Plex:
         )
     }
