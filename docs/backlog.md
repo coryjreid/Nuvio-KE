@@ -18,7 +18,7 @@ Status values: **Open** (not planned yet), **Planned**, **In progress**, **Done*
 | 3 | Plex copies first in the stream list when "Use addon metadata" is on | Small | Open |
 | 4 | Playback leftovers from Phase 2 | Medium | Open |
 | 5 | "Next up" picks the furthest watched episode, not the paused one | Small to medium | Open (question below) |
-| 6 | Take the newest upstream KE release (1.3.0) | Medium | In progress (branch `sync/upstream-ke`) |
+| 6 | Take the newest upstream KE release (1.3.0) | Medium | Done (2026-11-28) |
 | 7 | Titles that are not in Plex | - | Moved to F1 (Seerr) |
 
 ## 1. Live Plex updates and Plex read logging
@@ -88,7 +88,9 @@ merge conflicts with future KE releases.
 `feature/plex` was merged into `main` on 2026-11-28 (`03ccc4e`), so that half is done.
 
 Upstream KE 1.3.0 (`29c70d5`, versionCode 1475) is merged on branch `sync/upstream-ke` (merge `df293c4`), 19
-conflicts resolved. Waiting on a build and emulator test, then merge into `develop`.
+conflicts resolved. Built and tested on the emulator, then merged into `develop`. The test found that a Plex copy the TV
+cannot decode (10-bit HEVC) failed when Plex's conversion was HEVC too; fixed by asking Plex for H.264 as a last step
+(`6d2d164`).
 
 **Checks after 1.3.0:**
 
