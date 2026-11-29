@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 internal class FakeServerProvider(
     private val movieCount: Int = 120,
     private val transcodes: Boolean = false,
+    private val fallbackTranscodes: Boolean = false,
     override val id: String = "fake"
 ) : ServerProvider {
     override val displayName: String = "Fake"
@@ -101,7 +102,7 @@ internal class FakeServerProvider(
 
     override suspend fun preparePlayback(session: ServerSession, request: ServerPlaybackRequest): ServerPlaybackSession {
         playbackRequests += request
-        if (transcodes) {
+        if (transcodes || (fallbackTranscodes && !request.capabilities.allowDirectPlay)) {
             val audio = request.audioStreamIndex ?: 1
             val subtitle = request.subtitleStreamIndex
             return ServerPlaybackSession(

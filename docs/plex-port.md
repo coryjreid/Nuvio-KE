@@ -217,6 +217,8 @@ Fixes after the first emulator test (2026-11-28):
   (the emulator and 10-bit HEVC) failed the direct stream too. Touches the Phase 0 files `ServerModels.kt`,
   `ServerPlayback.kt` and `plex/PlexProvider.kt` (marked `// Plex:`); new test
   `PlexProviderTest.aFullTranscodeTurnsDirectStreamOff`.
+  A first fallback the server answers with a transcode (it may still be HEVC) takes the full-transcode step too, once;
+  test `ServerPlaybackTest.failedTranscodeFallsBackOnceToAFullTranscode`.
 
 Fixes after the second emulator test (2026-11-28, emulator at 1080p):
 

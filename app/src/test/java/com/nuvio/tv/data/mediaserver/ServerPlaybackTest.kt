@@ -129,6 +129,27 @@ class ServerPlaybackTest {
         assertTrue(harness.playback.isServerSource(session.url))
     }
 
+    // Plex (KE): a transcode that may still be HEVC gets one more step, H.264 only, and the ladder ends there.
+    @Test
+    fun failedTranscodeFallsBackOnceToAFullTranscode() = runBlocking {
+        val provider = FakeServerProvider(fallbackTranscodes = true)
+        val harness = harness(provider)
+        val playback = harness.playback
+        val direct = playback.prepare(ServerPlaybackTarget(ServerItemRef(harness.connection.id, "42"), "src-42"))
+        assertEquals(ServerPlayMethod.DIRECT_PLAY, direct.playMethod)
+
+        val transcode = playback.fallback(direct.url)!!
+        assertEquals(ServerPlayMethod.TRANSCODE, transcode.playMethod)
+        assertTrue(provider.playbackRequests.last().capabilities.allowDirectStream)
+        assertTrue(playback.canFallback(transcode.url))
+
+        val fullTranscode = playback.fallback(transcode.url)!!
+        assertFalse(provider.playbackRequests.last().capabilities.allowDirectStream)
+        assertFalse(playback.canFallback(fullTranscode.url))
+        assertNull(playback.fallback(fullTranscode.url))
+        assertEquals(3, provider.playbackRequests.size)
+    }
+
     @Test
     fun firstRequestAllowsDirectPlay() = runBlocking {
         val provider = FakeServerProvider()
@@ -145,7 +166,7 @@ class ServerPlaybackTest {
         val harness = harness(provider)
         val playback = harness.playback
         val session = playback.prepare(ServerPlaybackTarget(ServerItemRef(harness.connection.id, "42"), "src-42"))
-        assertFalse(playback.canFallback(session.url))
+        assertTrue(playback.canFallback(session.url))
         assertEquals(listOf(1 to true, 2 to false), playback.audioTracks(session.url).map { it.index to it.selected })
 
         val switched = playback.switchAudio(session.url, 2)!!

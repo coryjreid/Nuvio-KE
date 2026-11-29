@@ -43,19 +43,15 @@ class ServerPlayback internal constructor(
     }
 
     // Plex (KE): the fallback is a ladder. A failed direct play becomes a direct stream (new container,
-    // same video); a failed direct stream becomes a full transcode, for a video the device can't decode.
+    // same video), or a transcode when the server re-encodes instead; that one may still be HEVC, so either
+    // becomes a full transcode (H.264 only), for a video the device can't decode. The ladder ends there.
     fun canFallback(url: String?): Boolean =
-        url?.let { synchronized(lock) { active[it] } }?.playback?.playMethod.let {
-            it == ServerPlayMethod.DIRECT_PLAY || it == ServerPlayMethod.DIRECT_STREAM
-        }
+        url?.let { synchronized(lock) { active[it] } }?.fullTranscodeAsked == false
 
     suspend fun fallback(url: String?): ServerPlaybackSession? {
         val failed = url?.let { synchronized(lock) { active[it] } } ?: return null
-        val allowDirectStream = when (failed.playback.playMethod) {
-            ServerPlayMethod.DIRECT_PLAY -> true
-            ServerPlayMethod.DIRECT_STREAM -> false
-            ServerPlayMethod.TRANSCODE -> return null
-        }
+        if (failed.fullTranscodeAsked) return null
+        val allowDirectStream = failed.playback.playMethod == ServerPlayMethod.DIRECT_PLAY
         return restart(url, failed, audioStreamIndex = null, subtitleStreamIndex = null, allowDirectStream = allowDirectStream)
     }
 
@@ -132,7 +128,12 @@ class ServerPlayback internal constructor(
             return null
         }
         stop(url)
-        synchronized(lock) { active[playback.url] = ActivePlayback(current.provider, current.session, playback) }
+        synchronized(lock) {
+            active[playback.url] = ActivePlayback(
+                current.provider, current.session, playback,
+                fullTranscodeAsked = !allowDirectStream
+            )
+        }
         return playback
     }
 
@@ -141,7 +142,9 @@ class ServerPlayback internal constructor(
     private inner class ActivePlayback(
         val provider: ServerProvider,
         val session: ServerSession,
-        val playback: ServerPlaybackSession
+        val playback: ServerPlaybackSession,
+        // Plex (KE): this was the last step of the fallback ladder.
+        val fullTranscodeAsked: Boolean = false
     ) {
         val label = "${provider.id} item ${playback.target.item.itemId}"
         private val events = Channel<ServerPlaybackEvent>(Channel.UNLIMITED)
