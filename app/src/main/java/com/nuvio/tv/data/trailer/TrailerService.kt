@@ -82,6 +82,8 @@ class TrailerService(
         releaseInfo: String?,
         apiType: String
     ): TrailerPlaybackSource? {
+        // Plex: a server-only title has no TMDB/IMDb id to look a trailer up by (NuvioTV skips it too).
+        if (com.nuvio.tv.data.mediaserver.ServerItemRef.isServerId(itemId)) return null
         val tmdbId = try {
             tmdbService.ensureTmdbId(itemId, apiType)
         } catch (e: CancellationException) {

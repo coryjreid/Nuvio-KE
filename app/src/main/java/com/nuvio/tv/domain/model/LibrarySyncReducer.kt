@@ -126,6 +126,9 @@ object LibrarySyncReducer {
                     remoteItemsByKey[identity] = localItem
                 }
             }
+            // Plex: server-only titles are never uploaded, so the account copy never has them; keep ours.
+            localItems.filterValues { com.nuvio.tv.data.mediaserver.ServerItemRef.isServerId(it.id) }
+                .forEach(remoteItemsByKey::putIfAbsent)
             remoteItemsByKey
         }
 

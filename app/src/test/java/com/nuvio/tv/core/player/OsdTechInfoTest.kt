@@ -52,6 +52,10 @@ class OsdTechInfoTest {
         assertEquals("4K", resolutionLabel(3840, 2160))
         assertEquals("1440p", resolutionLabel(2560, 1440))
         assertEquals("1080p", resolutionLabel(2398, 1000))
+        // Plex (KE): 4:3 video by its short side.
+        assertEquals("720p", resolutionLabel(960, 720))
+        assertEquals("1080p", resolutionLabel(1440, 1080))
+        assertEquals("480p", resolutionLabel(640, 480))
         // Portrait
         assertEquals("1080p", resolutionLabel(1080, 1920))
         assertEquals("720p", resolutionLabel(720, 1280))

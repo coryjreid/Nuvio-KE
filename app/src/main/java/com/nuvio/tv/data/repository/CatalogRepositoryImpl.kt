@@ -8,6 +8,9 @@ import com.nuvio.tv.core.network.safeApiCall
 import com.nuvio.tv.core.health.AddonHealthStore
 import com.nuvio.tv.core.health.HealthOutcome
 import com.nuvio.tv.data.mapper.toDomainOrNull
+import com.nuvio.tv.data.mediaserver.ServerCatalog // Plex:
+import com.nuvio.tv.data.mediaserver.messageRes // Plex:
+import com.nuvio.tv.data.mediaserver.serverFailure // Plex:
 import com.nuvio.tv.data.remote.api.AddonApi
 import com.nuvio.tv.data.remote.dto.CatalogResponseDto
 import com.nuvio.tv.domain.model.CatalogRow
@@ -63,7 +66,8 @@ class CatalogRepositoryImpl @Inject constructor(
     private val healthStore: AddonHealthStore,
     private val wireJson: Json,
     private val activeRatingCap: ActiveRatingCap,
-    private val ratingFilter: CatalogRatingFilter
+    private val ratingFilter: CatalogRatingFilter,
+    private val serverCatalog: dagger.Lazy<ServerCatalog> // Plex: server libraries as catalogs
 ) : CatalogRepository {
     companion object {
         private const val TAG = "CatalogRepository"
@@ -172,6 +176,22 @@ class CatalogRepositoryImpl @Inject constructor(
         extraArgs: Map<String, String>,
         supportsSkip: Boolean
     ): Flow<NetworkResult<CatalogRow>> = flow {
+        // Plex: a server library is a fake addon; its pages come from the server, not over
+        // HTTP and not through the addon cache tiers (ServerCatalog keeps no secrets in a row).
+        if (ServerCatalog.isServerAddon(addonBaseUrl)) {
+            val row = try {
+                serverCatalog.get().catalog(addonBaseUrl, addonId, addonName, catalogId, catalogName, type, skip, extraArgs)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "Server catalog $catalogId failed: ${error.serverFailure()}")
+                emit(NetworkResult.Error(context.getString(error.serverFailure().messageRes())))
+                return@flow
+            }
+            emit(NetworkResult.Success(row))
+            return@flow
+        }
+
         // Runs on IO (flowOn below): the disk-row decode, row building and cache-blob
         // encode must not run on the collecting (Main) thread.
         val url = buildCatalogUrl(addonBaseUrl, type, catalogId, skip, extraArgs)

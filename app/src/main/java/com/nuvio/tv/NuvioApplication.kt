@@ -11,6 +11,7 @@ import com.nuvio.tv.core.network.access.AccessHeaderStore
 import com.nuvio.tv.core.network.dns.PrivateDnsSettings
 import com.nuvio.tv.core.runtime.LegacyFeatureDataCleanup
 import com.nuvio.tv.core.sync.StartupSyncService
+import com.nuvio.tv.data.mediaserver.ServerUserStateProjection // Plex:
 import dagger.hilt.android.HiltAndroidApp
 import com.nuvio.tv.data.local.PlayerSettingsDataStore
 import kotlinx.coroutines.delay
@@ -33,6 +34,8 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     // keeps starting at process start, as it did while the Gate 0 probe read it here.
     @Inject lateinit var playerSettingsDataStore: PlayerSettingsDataStore
     @Inject lateinit var legacyFeatureDataCleanup: LegacyFeatureDataCleanup
+    // Plex: copies a Plex title's watched marks and progress into local history when its details load.
+    @Inject lateinit var serverUserStateProjection: ServerUserStateProjection
 
     /**
      * The tuned singleton loader, built in ImageLoaderModule (W3.1) on the W2.1
@@ -65,6 +68,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         // C-1: hydrate the AFR fps cache from disk (background load) so cold
         // rewatches take the preflight hit path (switch before prepare).
         com.nuvio.tv.core.player.AfrFpsCache.initFrameRateCachePersistence(this)
+        serverUserStateProjection.start() // Plex:
         // Load locale synchronously so it's available before Activity.attachBaseContext.
         // SharedPreferences reads are fast (cached in memory after first access).
         val tag = getSharedPreferences(LocaleCache.PREFS_NAME, Context.MODE_PRIVATE)

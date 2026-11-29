@@ -1,5 +1,6 @@
 package com.nuvio.tv.core.sync
 
+import com.nuvio.tv.data.mediaserver.ServerCatalog // Plex:
 import com.nuvio.tv.domain.model.Addon
 import com.nuvio.tv.domain.model.Collection
 import com.nuvio.tv.domain.model.enabledAddons
@@ -30,6 +31,15 @@ internal fun homeCatalogKey(addonId: String, type: String, catalogId: String): S
 internal fun homeCollectionKey(collectionId: String): String {
     return "collection_${collectionId}"
 }
+
+// Plex: from NuvioTV. Puts this device's server row keys back at their old positions in an
+// order list that came from the account (which never holds server rows).
+internal fun List<String>.withLocalServerKeys(local: List<String>): List<String> =
+    local.withIndex()
+        .filter { ServerCatalog.isServerKey(it.value) }
+        .fold(filterNot(ServerCatalog::isServerKey).toMutableList()) { keys, (index, key) ->
+            keys.apply { add(index.coerceAtMost(size), key) }
+        }
 
 internal fun homeLegacyDisabledCatalogKey(
     addonBaseUrl: String,

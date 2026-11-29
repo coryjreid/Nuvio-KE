@@ -34,6 +34,7 @@ object StreamAutoPlaySelector {
      */
     private fun isPlayable(stream: Stream): Boolean {
         if (stream.isExternal()) return false
+        if (stream.serverTarget != null) return true // Plex: the url is made when it plays
         return stream.getStreamUrl() != null || (stream.isTorrent() && stream.getEffectiveInfoHash() != null)
     }
 
@@ -57,7 +58,7 @@ object StreamAutoPlaySelector {
 
         val sourceScopedStreams = when (source) {
             StreamAutoPlaySource.ALL_SOURCES -> streams
-            StreamAutoPlaySource.INSTALLED_ADDONS_ONLY -> streams.filter { it.addonName in installedAddonNames }
+            StreamAutoPlaySource.INSTALLED_ADDONS_ONLY -> streams.filter { it.serverTarget != null || it.addonName in installedAddonNames } // Plex: servers count as installed
         }
         // The addon allow-list only narrows installed-addon streams; groups under
         // other names are not subject to it.
@@ -66,7 +67,8 @@ object StreamAutoPlaySelector {
         // rank), never out.
         val candidateStreams = sourceScopedStreams.filter { stream ->
             val isAddonStream = stream.addonName in installedAddonNames
-            !isAddonStream || selectedAddons.isEmpty() || stream.addonName in selectedAddons
+            stream.serverTarget != null || // Plex: the addon allow-list doesn't apply to servers
+                !isAddonStream || selectedAddons.isEmpty() || stream.addonName in selectedAddons
         }.demotedLast(demoted)
         if (candidateStreams.isEmpty()) return null
 

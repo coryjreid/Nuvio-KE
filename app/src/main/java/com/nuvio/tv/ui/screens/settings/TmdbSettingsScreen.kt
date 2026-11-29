@@ -22,6 +22,9 @@ import com.nuvio.tv.core.tmdb.savedKeyEnding
 import com.nuvio.tv.data.local.AVAILABLE_TMDB_LANGUAGES
 import com.nuvio.tv.data.local.displayName
 import com.nuvio.tv.ui.components.marquee.LocalMarqueeToast
+import com.nuvio.tv.ui.screens.settings.plex.PlexSettingsPanels
+import com.nuvio.tv.ui.screens.settings.plex.plexSettingsItems
+import com.nuvio.tv.ui.screens.settings.plex.rememberPlexSettings
 
 /** Row key of the TMDB API key row, which Settings' deep entry focuses ([SettingsEntry.TMDB_KEY]). */
 internal const val TMDB_KEY_ROW_KEY = "tmdb_api_key"
@@ -61,6 +64,7 @@ fun TmdbSettingsContent(
     val moreLikeThisSubtitle = stringResource(R.string.tmdb_more_like_this_row_subtitle)
     val collectionsSubtitle = stringResource(R.string.tmdb_collections_subtitle)
     val savedToast = stringResource(R.string.tmdb_api_key_saved_toast)
+    val plex = rememberPlexSettings() // Plex: the Plex rows under the TMDB ones
 
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onEvent(TmdbSettingsEvent.CloseKeyPanel) }
     DisposableEffect(viewModel) {
@@ -81,7 +85,7 @@ fun TmdbSettingsContent(
         }
     }
 
-    SettingsPane(title = stringResource(R.string.settings_integration), subtitle = tmdb) {
+    SettingsPane(title = stringResource(R.string.settings_integration), subtitle = "$tmdb · ${stringResource(R.string.plex_settings_section)}") { // Plex: subtitle names Plex too
         if (settings == null || keyState == null) return@SettingsPane
         val hasKey = keyState.hasKey
         item(key = "tmdb_section") { SettingsSectionLabel(text = tmdb) }
@@ -165,7 +169,10 @@ fun TmdbSettingsContent(
                 onCheckedChange = { viewModel.onEvent(TmdbSettingsEvent.ToggleCollections(it)) }
             )
         }
+        plexSettingsItems(plex) // Plex:
     }
+
+    PlexSettingsPanels(plex) // Plex:
 
     if (keyPanel != null && keyState != null) {
         TmdbKeySidePanel(

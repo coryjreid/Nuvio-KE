@@ -242,7 +242,7 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean) {
     sourceStreamsJob = newScope.launch {
         // Spec 51: the limit is held before any result derives (and before failover can walk them).
         awaitLimitInputs()
-        val installedAddons = addonRepository.getInstalledAddons().first().enabledAddons()
+        val installedAddons = installedAddonsFor(vid) // Plex: none for a server-only title
         val installedAddonOrder = installedAddons.map { it.displayName }
 
         // On resume, skip chip reset — keep existing chip statuses
@@ -617,6 +617,28 @@ private fun PlayerRuntimeController.persistSelectedStreamForReuse(
     headers: Map<String, String>
 ) {
     val key = streamCacheKey ?: return
+    if (stream.serverTarget != null) {
+        // Plex: the session URL isn't stable (it encodes the session id), so use
+        // filename+videoSize for last-played matching — the third matcher in lastPlayedIndex().
+        val filename = stream.behaviorHints?.filename?.takeIf { it.isNotBlank() } ?: return
+        val videoSize = stream.behaviorHints?.videoSize?.takeIf { it > 0 } ?: return
+        val serverStreamName = (stream.name?.takeIf { it.isNotBlank() } ?: stream.addonName)
+            .takeIf { it.isNotBlank() } ?: title
+        scope.launch {
+            streamLinkCacheDataStore.save(
+                contentKey = key,
+                url = "",
+                streamName = serverStreamName,
+                headers = emptyMap(),
+                filename = filename,
+                videoSize = videoSize,
+                bingeGroup = stream.behaviorHints?.bingeGroup,
+                contentLanguage = contentLanguage,
+                year = year
+            )
+        }
+        return
+    }
     val streamName = (stream.name?.takeIf { it.isNotBlank() } ?: stream.addonName).takeIf { it.isNotBlank() }
         ?: title
 
@@ -733,6 +755,8 @@ internal fun PlayerRuntimeController.switchToSourceStream(
     if (openExternalStreamInBrowser(stream = stream, fromEpisodePanel = false)) {
         return
     }
+    // Plex: a server copy gets its url from the server first.
+    if (switchToServerStreamIfNeeded(stream, fromEpisodePanel = false) { switchToSourceStream(it, resetFailoverBudget) }) return
 
     if (stream.isTorrent()) {
         switchToTorrentSourceStream(stream, resetFailoverBudget)
@@ -1062,7 +1086,7 @@ internal fun PlayerRuntimeController.loadStreamsForEpisode(video: Video, forceRe
 
         // Spec 51: the limit is held before any result derives.
         awaitLimitInputs()
-        val installedAddons = addonRepository.getInstalledAddons().first().enabledAddons()
+        val installedAddons = installedAddonsFor(video.id) // Plex: none for a server-only title
         val installedAddonOrder = installedAddons.map { it.displayName }
 
         // Initialize episode source chips with LOADING status
@@ -1142,6 +1166,8 @@ internal fun PlayerRuntimeController.switchToEpisodeStream(
     if (openExternalStreamInBrowser(stream = stream, fromEpisodePanel = true)) {
         return
     }
+    // Plex: a server copy gets its url from the server first.
+    if (switchToServerStreamIfNeeded(stream, fromEpisodePanel = true) { switchToEpisodeStream(it, forcedTargetVideo, isAutoPlay) }) return
 
     if (stream.isTorrent()) {
         switchToTorrentEpisodeStream(stream, forcedTargetVideo, isAutoPlay)
@@ -1288,7 +1314,9 @@ private fun PlayerRuntimeController.applyEpisodeSwitchState(
     currentVideoId = targetVideo?.id ?: _uiState.value.episodeStreamsForVideoId ?: currentVideoId
     currentSeason = targetVideo?.season ?: _uiState.value.episodeStreamsSeason ?: currentSeason
     currentEpisode = targetVideo?.episode ?: _uiState.value.episodeStreamsEpisode ?: currentEpisode
-    currentEpisodeTitle = targetVideo?.title ?: _uiState.value.episodeStreamsTitle ?: currentEpisodeTitle
+    currentEpisodeTitle = targetVideo?.title?.takeIf { it.isNotBlank() }
+        ?: _uiState.value.episodeStreamsTitle?.takeIf { it.isNotBlank() }
+        ?: currentEpisodeTitle
 
     _uiState.update {
         it.copy(
@@ -1591,7 +1619,7 @@ private suspend fun PlayerRuntimeController.pickEpisodeStream(
         return@coroutineScope EpisodeStreamPick.Picker(forceRefresh = true)
     }
 
-    val installedAddons = addonRepository.getInstalledAddons().first().enabledAddons()
+    val installedAddons = installedAddonsFor(target.id) // Plex: none for a server-only title
     val installedAddonOrder = installedAddons.map { it.displayName }
     // Spec 51 P5: the press never picks a stream the limit hides: the set over the candidates it
     // ranks, with the target's own runtime and the binge exemption the lookahead uses (one helper).

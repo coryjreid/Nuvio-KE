@@ -16,6 +16,8 @@ data class LibraryTypeTab(val key: String, val count: Int) {
         const val ALL_KEY = "__all__"
         /** The History tab (stage 7): after the type tabs, always shown, no count. */
         const val HISTORY_KEY = "__history__"
+        /** Plex: the signed-in server libraries, before History; shown only while one is signed in. */
+        const val PLEX_KEY = "__plex__"
     }
 }
 

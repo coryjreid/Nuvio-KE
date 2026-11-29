@@ -58,6 +58,8 @@ import com.nuvio.tv.domain.model.SourceChipStatus
 import com.nuvio.tv.ui.components.sources.toLastPlayed
 import com.nuvio.tv.ui.util.localizedGenreLabel
 import com.nuvio.tv.core.util.parseRuntimeMinutes
+import com.nuvio.tv.data.mediaserver.ServerPlayback // Plex:
+import com.nuvio.tv.data.mediaserver.serverPlaybackMessageRes // Plex:
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
@@ -99,6 +101,7 @@ class StreamScreenViewModel @Inject constructor(
     private val torrentSettings: TorrentSettings,
     private val externalPlaybackTracker: com.nuvio.tv.core.player.ExternalPlaybackTracker,
     layoutPreferenceDataStore: LayoutPreferenceDataStore,
+    private val serverPlayback: ServerPlayback, // Plex: turns a Plex copy into a playable url
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
@@ -410,6 +413,11 @@ class StreamScreenViewModel @Inject constructor(
             StreamScreenEvent.OnRetry -> loadStreams(forceRefresh = lastLoadForcedRefresh)
             StreamScreenEvent.OnResume -> {
                 hostInForeground.value = true
+                // Plex: always clear the hand-off overlay on resume. The conditional was wrong:
+                // if the player errors during a seek and returns here, serverHandOffShown is
+                // already false (cleared on the first resume) but the overlay may still be up.
+                serverHandOffShown = false
+                updateUiStateIfChanged { it.copy(showDirectAutoPlayOverlay = false, directAutoPlayMessage = null) }
                 refreshLastPlayed()
                 refreshFailureMarks()
                 // Reattach to the repository-owned session if playback stopped
@@ -548,6 +556,11 @@ class StreamScreenViewModel @Inject constructor(
                     streamLinkCacheDataStore.evict(streamCacheKey)
                     cached = null
                 }
+                // Plex: a Plex pick is cached only for the "Last played" marker (no url, no info hash).
+                // There is no link to reuse, so autoplay chooses from the fresh list instead.
+                if (cached != null && cached.url.isBlank() && cached.infoHash.isNullOrBlank()) {
+                    cached = null
+                }
                 if (cached != null) {
                     autoPlayHandledForSession = true
                     resolvedAutoPlayTarget = true
@@ -597,7 +610,13 @@ class StreamScreenViewModel @Inject constructor(
 
             val addonsSplitT0 = SystemClock.elapsedRealtime()
             // Not first(): a cold launch straight into Stream reads the empty StateFlow seed (Spec 84 A7).
-            val installedAddons = awaitInstalledAddons(addonRepository.getInstalledAddons())
+            // Plex: a server-only title (id "srv1:...") is never asked of the addons (StreamRepositoryImpl
+            // skips them), so no addon is listed for it either.
+            val installedAddons = if (com.nuvio.tv.data.mediaserver.ServerItemRef.isServerId(videoId)) {
+                emptyList()
+            } else {
+                awaitInstalledAddons(addonRepository.getInstalledAddons())
+            }
             android.util.Log.i(
                 TAG,
                 "LOAD_SPLIT installedAddons=${SystemClock.elapsedRealtime() - addonsSplitT0}ms " +
@@ -1362,6 +1381,42 @@ class StreamScreenViewModel @Inject constructor(
             }
         }
         return playbackInfo
+    }
+
+    /**
+     * Plex: playback info for a media-server copy ([Stream.serverTarget]). The server decides
+     * direct play or transcode here, so the url only exists after this network call. Shows the
+     * hand-off status while it runs. Returns null on failure, with [onFailure] given the message
+     * to show, and leaves the list up. The url is never put in the reuse-last-link cache: it
+     * belongs to one server session.
+     */
+    private var serverHandOffShown = false // Plex:
+
+    suspend fun serverPlaybackInfoFor(stream: Stream, onFailure: (String) -> Unit): StreamPlaybackInfo? {
+        val target = stream.serverTarget ?: return playbackInfoFor(stream)
+        cancelStreamsLoad()
+        updateUiStateIfChanged {
+            it.copy(
+                showDirectAutoPlayOverlay = true,
+                directAutoPlayMessage = context.getString(R.string.servers_playback_preparing, stream.addonName)
+            )
+        }
+        val session = try {
+            serverPlayback.prepare(target)
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w(TAG, "Server playback prepare failed: ${error.javaClass.simpleName}")
+            updateUiStateIfChanged { it.copy(showDirectAutoPlayOverlay = false, directAutoPlayMessage = null) }
+            onFailure(context.getString(error.serverPlaybackMessageRes()))
+            return null
+        }
+        serverHandOffShown = true
+        return playbackInfoFor(stream).copy(
+            url = session.url,
+            headers = session.headers.takeIf { it.isNotEmpty() },
+            subtitles = session.subtitles + stream.subtitles
+        )
     }
 
     suspend fun awaitStreamLinkCacheSave() {

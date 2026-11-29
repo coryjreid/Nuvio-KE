@@ -107,10 +107,12 @@ internal fun HomeViewModel.loadCustomCatalogTitlesPipeline() {
 @OptIn(FlowPreview::class)
 internal fun HomeViewModel.observeInstalledAddonsPipeline() {
     viewModelScope.launch {
-        addonRepository.getInstalledAddons()
+        // Plex: signed-in server libraries are fake addons whose catalogs are the libraries.
+        combine(addonRepository.getInstalledAddons(), serverCatalog.addons) { installedAddons, servers ->
+            installedAddons.enabledAddons() + servers
+        }
             .distinctUntilChanged()
-            .collectLatest { installedAddons ->
-                val addons = installedAddons.enabledAddons()
+            .collectLatest { addons ->
                 addonsCache = addons
                 loadAllCatalogsPipeline(addons)
             }
@@ -217,7 +219,9 @@ internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
             return catalogRowTitle(
                 catalogName = if (!custom.isNullOrBlank()) custom else catalog.name,
                 apiType = catalog.apiType,
-                showCatalogTypeSuffix = showTypeSuffix,
+                // Plex: Continue watching mixes movies and shows.
+                showCatalogTypeSuffix = showTypeSuffix &&
+                    !com.nuvio.tv.data.mediaserver.ServerCatalog.isResumeCatalog(addon.baseUrl, catalog.id),
                 strTypeMovie = strTypeMovie,
                 strTypeSeries = strTypeSeries
             )

@@ -22,6 +22,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.nuvio.tv.data.mediaserver.ServerItemRef // Plex:
 
 private const val TAG = "WatchedItemsSyncService"
 private const val WATCHED_ITEMS_PAGE_SIZE = 900
@@ -131,7 +132,9 @@ class WatchedItemsSyncService @Inject constructor(
         }
     }.also { pushHealth.record(SyncDomain.WATCHED_ITEMS, profileId, it) }
 
-    private suspend fun sendItems(items: Collection<WatchedItem>, profileId: Int): Result<Unit> {
+    private suspend fun sendItems(allItems: Collection<WatchedItem>, profileId: Int): Result<Unit> {
+        // Plex: server-only titles (ids "srv1:...") stay on this device.
+        val items = allItems.filterNot { ServerItemRef.isServerId(it.contentId) }
         if (items.isEmpty()) return Result.success(Unit)
         Log.d(TAG, "pushItemsToRemote: ${items.size} watched items to push")
         val params = buildJsonObject {
@@ -395,6 +398,7 @@ class WatchedItemsSyncService @Inject constructor(
         episode: Int?,
         profileId: Int = profileManager.activeProfileId.value
     ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (ServerItemRef.isServerId(contentId)) return@withContext Result.success(Unit) // Plex:
         try {
             val params = buildJsonObject {
                 put("p_profile_id", profileId)
@@ -427,7 +431,7 @@ class WatchedItemsSyncService @Inject constructor(
         profileId: Int = profileManager.activeProfileId.value
     ): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            if (episodes.isEmpty()) return@withContext Result.success(Unit)
+            if (episodes.isEmpty() || ServerItemRef.isServerId(contentId)) return@withContext Result.success(Unit) // Plex:
 
             val params = buildJsonObject {
                 put("p_profile_id", profileId)

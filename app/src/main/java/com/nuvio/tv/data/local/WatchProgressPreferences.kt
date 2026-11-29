@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.Preferences
 import com.nuvio.tv.core.profile.ProfileManager
+import com.nuvio.tv.data.mediaserver.ServerItemRef // Plex:
 import com.nuvio.tv.domain.model.WatchProgress
 import com.nuvio.tv.domain.model.progressKey
 import com.nuvio.tv.domain.model.watchProgressKey
@@ -512,6 +513,8 @@ class WatchProgressPreferences @Inject constructor(
                 val removedKeys = local.keys - remoteEntries.keys
                 removedKeys.forEach { key ->
                     val localEntry = local[key]
+                    // Plex: server-only titles never reach the account, so their absence there means nothing.
+                    if (localEntry != null && ServerItemRef.isServerId(localEntry.contentId)) return@forEach
                     if (localEntry != null && localEntry.lastWatched > lastSuccessfulPushMs) {
                         Log.d("WatchProgressPrefs", "  preserved key=$key (lastWatched=${localEntry.lastWatched} > lastPush=$lastSuccessfulPushMs)")
                         preservedLocalItems = true
@@ -598,6 +601,10 @@ class WatchProgressPreferences @Inject constructor(
             val merged = remoteEntries.mapValues { (key, remote) ->
                 mergeDisplayMetadata(remote, current[key])
             }.toMutableMap()
+            // Plex: keep this device's server-only titles; the account never holds them.
+            current.forEach { (key, entry) ->
+                if (ServerItemRef.isServerId(entry.contentId)) merged.putIfAbsent(key, entry)
+            }
             Log.d("WatchProgressPrefs", "replaceWithRemoteEntries: ${merged.size} entries after merge, writing to DataStore")
             writeBucketsLocked(profileId, currentBuckets, splitWatchProgressEntries(merged))
         }

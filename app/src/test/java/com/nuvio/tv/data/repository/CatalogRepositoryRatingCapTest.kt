@@ -64,7 +64,8 @@ class CatalogRepositoryRatingCapTest {
             healthStore = mockk(relaxed = true),
             wireJson = wireJson,
             activeRatingCap = activeCap,
-            ratingFilter = CatalogRatingFilter(metaRepository)
+            ratingFilter = CatalogRatingFilter(metaRepository),
+            serverCatalog = mockk(relaxed = true) // Plex:
         )
     }
 

@@ -57,7 +57,10 @@ class SearchViewModel @Inject constructor(
     private val watchedSeriesStateHolder: com.nuvio.tv.data.local.WatchedSeriesStateHolder,
     val posterOptions: com.nuvio.tv.ui.components.posteroptions.PosterOptionsController,
     @param:ApplicationContext private val context: Context,
-    savedStateHandle: SavedStateHandle
+    savedStateHandle: SavedStateHandle,
+    // Plex: server libraries are searched like addon catalogs. Nullable so the existing
+    // tests that build this view model still compile.
+    private val serverCatalog: com.nuvio.tv.data.mediaserver.ServerCatalog? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SearchUiState())
@@ -364,7 +367,8 @@ class SearchViewModel @Inject constructor(
 
         val job = viewModelScope.launch {
             val (addons, onEnterKeys) = try {
-                addonRepository.getInstalledAddons().first().enabledAddons() to
+                (addonRepository.getInstalledAddons().first().enabledAddons() +
+                    serverCatalog?.searchAddons?.first().orEmpty()) to // Plex:
                     // Case-insensitive, as the marks' prune on uninstall.
                     addonRepository.getSearchOnSubmitUrls().first().mapTo(HashSet(), ::addonUrlMatchKey)
             } catch (e: CancellationException) {

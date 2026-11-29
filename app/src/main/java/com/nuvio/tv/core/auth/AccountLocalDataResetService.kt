@@ -3,6 +3,7 @@ package com.nuvio.tv.core.auth
 import android.content.Context
 import android.util.Log
 import com.nuvio.tv.core.network.tls.AddonCertPinKeeper
+import com.nuvio.tv.core.profile.ProfileScopedCredentialStore // Plex:
 import com.nuvio.tv.data.local.ContinueWatchingEnrichmentCache
 import com.nuvio.tv.data.local.MyPhotosStore
 import com.nuvio.tv.data.local.ProfileDataStore
@@ -26,7 +27,9 @@ class AccountLocalDataResetService @Inject constructor(
     private val profileDataStore: ProfileDataStore,
     private val profileLockStateDataStore: ProfileLockStateDataStore,
     private val myPhotosStore: MyPhotosStore,
-    private val addonCertPinKeeper: AddonCertPinKeeper
+    private val addonCertPinKeeper: AddonCertPinKeeper,
+    // Plex: per-profile sign-ins (the Plex server list) go with the account, as in NuvioTV.
+    private val credentialStores: Set<@JvmSuppressWildcards ProfileScopedCredentialStore> = emptySet()
 ) {
     // NonCancellable: the wipe is bounded local I/O and must finish once sign-out started,
     // or the previous account's shadow copies and CW cache stay on disk.
@@ -39,6 +42,8 @@ class AccountLocalDataResetService @Inject constructor(
         bestEffort("Failed to clear My photos") { myPhotosStore.deleteAll() }
         // Spec 68 X7: trusted addon certificates go with the account's addons (pins are device-local, D8).
         bestEffort("Failed to clear trusted addon certificates") { addonCertPinKeeper.clear() }
+        // Plex: sign out of every media server on every profile.
+        bestEffort("Failed to clear profile credentials") { credentialStores.forEach(ProfileScopedCredentialStore::clearAllProfiles) }
     }
 
     /** Each step runs even if an earlier one failed; cancellation is rethrown (KT-CONC-03). */
