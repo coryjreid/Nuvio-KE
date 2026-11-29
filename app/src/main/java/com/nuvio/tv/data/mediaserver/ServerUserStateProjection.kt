@@ -68,6 +68,8 @@ class ServerUserStateProjection @Inject constructor(
      * imported under the addon id. For addon titles a Plex "unwatched" clears the local mark only when Plex reported
      * that item watched before ([ServerPlayedMemory]), so a mark from addon viewing or the Nuvio account that never
      * reached Plex is kept. When several server items match, an item counts as watched if any of them is.
+     * KE-only for both kinds of title: an unwatch also removes a completed progress entry, and an unplayed Plex item
+     * with a resume position (a rewatch in progress) doesn't clear a mark.
      */
     suspend fun refresh(meta: Meta) {
         try {
@@ -154,25 +156,45 @@ class ServerUserStateProjection @Inject constructor(
 
         val states = userStates.filter { !isSeries || (it.season != null && it.episode != null) }
         val localItems = watchedItemsPreferences.getAllItems(profileId).filter { it.contentId == meta.id }
+        // Plex: KE marks a title watched with a watched item and a completed progress entry, and either one shows it
+        // as watched, so both count here and an unwatch removes both.
+        val completed = watchProgressPreferences.getAllRawEntries(profileId).values
+            .filter { it.contentId == meta.id && it.isCompleted() }
         val watchedEpisodes = if (isSeries) {
             localItems.mapNotNullTo(HashSet()) { item -> item.season?.let { s -> item.episode?.let { e -> s to e } } }
         } else {
             emptySet()
         }
+        val completedEpisodes = if (isSeries) {
+            completed.mapNotNullTo(HashSet()) { entry -> entry.season?.let { s -> entry.episode?.let { e -> s to e } } }
+        } else {
+            emptySet()
+        }
         val movieWatched = !isSeries && localItems.any { it.season == null && it.episode == null }
+        val movieCompleted = !isSeries && completed.any { it.season == null && it.episode == null }
+        fun ServerUserState.isCompletedLocally(): Boolean =
+            if (isSeries) (season!! to episode!!) in completedEpisodes else movieCompleted
         fun ServerUserState.isWatchedLocally(): Boolean =
-            if (isSeries) (season!! to episode!!) in watchedEpisodes else movieWatched
+            (if (isSeries) (season!! to episode!!) in watchedEpisodes else movieWatched) || isCompletedLocally()
 
         val (played, unplayed) = states.partition { it.played }
         watchedItemsPreferences.markAsWatchedBatch(
             played.filterNot { it.isWatchedLocally() }.map { it.toWatchedItem(meta, isSeries) },
             profileId
         )
-        val unwatched = unplayed.filter { it.isWatchedLocally() && canUnmark(it) }
+        // Plex reports an item with a resume position as unplayed even after it was watched (a rewatch in progress),
+        // so only an item with no position counts as unwatched.
+        val unwatched = unplayed.filter { it.positionMs == 0L && it.isWatchedLocally() && canUnmark(it) }
         if (isSeries) {
             watchedItemsPreferences.unmarkAsWatchedBatch(meta.id, unwatched.map { it.season!! to it.episode!! }, profileId)
+            watchProgressPreferences.removeProgressBatch(
+                meta.id,
+                unwatched.filter { it.isCompletedLocally() }.map { it.season!! to it.episode!! },
+                profileId
+            )
         } else if (unwatched.isNotEmpty()) {
             watchedItemsPreferences.unmarkAsWatched(meta.id, profileId = profileId)
+            if (movieCompleted) watchProgressPreferences.removeProgress(meta.id, profileId = profileId)
         }
         val marked = played.count { !it.isWatchedLocally() }
         if (progress.isNotEmpty() || marked > 0 || unwatched.isNotEmpty()) {

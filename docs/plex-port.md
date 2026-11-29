@@ -380,6 +380,9 @@ Fix after the first emulator test (2026-11-28, Cory: "changes in Plex are not se
   addon viewing or the Nuvio account and never reached Plex is kept. When several Plex items match one title, an item
   counts as watched if any match is. The first open after updating can't clear a mark yet: Plex has to be seen
   "watched" once first.
+- For all Plex titles: an unwatch from Plex also removes a completed progress entry (KE shows a title as watched if it
+  has a watched item or a completed progress entry, and marking watched in Nuvio writes both), and an unplayed Plex
+  item that has a resume position (a rewatch in progress) doesn't clear a mark.
 - Plex changes still show when a title's details open (or the Library hero loads them), not on Home by themselves.
 
 Strings: 4 more in `strings_plex.xml` (NuvioTV's wording).

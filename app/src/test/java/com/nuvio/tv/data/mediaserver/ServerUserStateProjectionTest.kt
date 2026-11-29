@@ -21,7 +21,9 @@ import org.junit.Test
 class ServerUserStateProjectionTest {
     private val server = fakeServerRepository()
     private val connection = server.second
-    private val progressPreferences = mockk<WatchProgressPreferences>(relaxed = true)
+    private val progressPreferences = mockk<WatchProgressPreferences>(relaxed = true) {
+        coEvery { getAllRawEntries(any()) } returns emptyMap()
+    }
     private val watchedPreferences = mockk<WatchedItemsPreferences>(relaxed = true)
     private val projection = ServerUserStateProjection(
         catalog = mockk(relaxed = true),
