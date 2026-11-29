@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.core.sync.HomeCatalogOrdering
 import com.nuvio.tv.data.local.CollectionsDataStore
+import com.nuvio.tv.data.mediaserver.ServerCatalog // Plex:
 import com.nuvio.tv.domain.model.Addon
 import com.nuvio.tv.domain.model.Collection
 import com.nuvio.tv.domain.repository.AddonRepository
@@ -29,9 +30,14 @@ data class ContentPaneState(
     val showCatalogOrder: Boolean
 )
 
-internal fun contentPaneState(addons: List<Addon>, collections: List<Collection>, readOnly: Boolean): ContentPaneState {
+internal fun contentPaneState(
+    addons: List<Addon>,
+    collections: List<Collection>,
+    readOnly: Boolean,
+    serverAddons: List<Addon> = emptyList() // Plex: server rows count as Home rows, not as installed addons
+): ContentPaneState {
     // The catalog order page's own entries (enabled addons, search-only catalogs left out).
-    val addonCatalogs = HomeCatalogOrdering.buildAddonCatalogEntries(addons).size
+    val addonCatalogs = HomeCatalogOrdering.buildAddonCatalogEntries(addons + serverAddons).size // Plex: + serverAddons
     return ContentPaneState(
         addonCount = addons.size,
         homeCatalogRows = addonCatalogs + collections.size,
@@ -46,7 +52,8 @@ internal fun contentPaneState(addons: List<Addon>, collections: List<Collection>
 class ContentDiscoveryViewModel @Inject constructor(
     addonRepository: AddonRepository,
     collectionsDataStore: CollectionsDataStore,
-    profileManager: ProfileManager
+    profileManager: ProfileManager,
+    serverCatalog: ServerCatalog // Plex:
 ) : ViewModel() {
 
     /**
@@ -58,12 +65,14 @@ class ContentDiscoveryViewModel @Inject constructor(
         addonRepository.getInstalledAddons(),
         collectionsDataStore.collections,
         profileManager.profiles,
-        profileManager.activeProfileId
-    ) { addons, collections, profiles, activeId ->
+        profileManager.activeProfileId,
+        serverCatalog.addons // Plex:
+    ) { addons, collections, profiles, activeId, serverAddons ->
         contentPaneState(
             addons = addons,
             collections = collections,
-            readOnly = AddonManagementAccess.isReadOnly(profiles.find { it.id == activeId })
+            readOnly = AddonManagementAccess.isReadOnly(profiles.find { it.id == activeId }),
+            serverAddons = serverAddons // Plex:
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 }

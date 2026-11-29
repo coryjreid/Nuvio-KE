@@ -320,5 +320,15 @@ Hand edits in KE (marked `// Plex:`):
 
 Strings: 6 more in `strings_plex.xml`.
 
+Fixes after the first emulator test (2026-11-28):
+
+- Settings > Content & Discovery: the "Home catalog order" row counts Plex rows too, like the screen it opens
+  (`ContentDiscoveryViewModel`). With Plex rows and no addon rows the entry now shows as well.
+- The Plex "Continue watching" row has no " - Movie" suffix on Home or on the catalog order screen
+  (`ServerCatalog.isResumeCatalog`). The descriptor's type, and so its saved key, is unchanged.
+- Library's Plex tab: the shelf header shows the loaded count without "+", as its See all tile does.
+- Library's Plex tab: Back from a shelf's See all returns to the See all tile (`LibraryShelvesBand.saveSeeAllFocus`;
+  the tile's focus index is the row's item count).
+
 Not ported: NuvioTV's `AmbientSlideLoader` (KE has no ambient screen), "use catalog metadata" switch (titles
 stay Plex-only; could come later), `preferredNames` autoplay (comes with that switch).

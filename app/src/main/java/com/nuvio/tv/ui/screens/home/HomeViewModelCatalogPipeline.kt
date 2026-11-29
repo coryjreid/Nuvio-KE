@@ -219,7 +219,9 @@ internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
             return catalogRowTitle(
                 catalogName = if (!custom.isNullOrBlank()) custom else catalog.name,
                 apiType = catalog.apiType,
-                showCatalogTypeSuffix = showTypeSuffix,
+                // Plex: Continue watching mixes movies and shows.
+                showCatalogTypeSuffix = showTypeSuffix &&
+                    !com.nuvio.tv.data.mediaserver.ServerCatalog.isResumeCatalog(addon.baseUrl, catalog.id),
                 strTypeMovie = strTypeMovie,
                 strTypeSeries = strTypeSeries
             )

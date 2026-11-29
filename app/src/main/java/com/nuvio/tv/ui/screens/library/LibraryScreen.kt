@@ -193,7 +193,10 @@ fun LibraryScreen(
             }
             restoreRow != null -> band.focus.requestPendingFocus(
                 restoreRow.key,
-                viewModel.savedFocusItemIndex.coerceAtMost(restoreRow.items.list.lastIndex)
+                // Plex: one past the last card is the See all tile (the row clamps when it has none).
+                viewModel.savedFocusItemIndex.coerceAtMost(
+                    if (isPlex) restoreRow.items.list.size else restoreRow.items.list.lastIndex
+                )
             )
             firstShelfKey != null -> band.focus.requestPendingFocus(firstShelfKey, 0)
             else -> {
@@ -383,6 +386,7 @@ fun LibraryScreen(
                             // Plex: See all opens the whole Plex library, not the library grid.
                             isPlex -> { rowKey: String ->
                                 serverShelves?.firstOrNull { it.key == rowKey }?.row?.let { row ->
+                                    band.saveSeeAllFocus(rowKey)
                                     onNavigateToServerCatalog(row.catalogId, row.addonId, row.apiType)
                                 }
                                 Unit

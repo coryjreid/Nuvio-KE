@@ -265,6 +265,10 @@ class ServerCatalog @Inject constructor(
 
         fun isServerAddon(baseUrl: String?): Boolean = baseUrl?.startsWith(BASE_URL_PREFIX) == true
 
+        // Plex: the Continue watching row holds movies and shows, so its title takes no type suffix (KE-only).
+        fun isResumeCatalog(addonBaseUrl: String?, catalogId: String?): Boolean =
+            isServerAddon(addonBaseUrl) && catalogId == RESUME_ID
+
         fun isServerAddonId(addonId: String?): Boolean = addonId?.startsWith(ADDON_ID_PREFIX) == true
 
         fun isCollection(id: String?, type: String?): Boolean =

@@ -1,5 +1,6 @@
 package com.nuvio.tv.core.sync
 
+import com.nuvio.tv.data.mediaserver.ServerCatalog // Plex:
 import com.nuvio.tv.domain.model.Addon
 import com.nuvio.tv.domain.model.Collection
 import com.nuvio.tv.domain.model.enabledAddons
@@ -65,7 +66,8 @@ object HomeCatalogOrdering {
                                 ),
                                 catalogName = catalog.name,
                                 addonName = addon.displayName,
-                                typeLabel = catalog.apiType
+                                // Plex: Continue watching mixes movies and shows: no type in its label.
+                                typeLabel = if (ServerCatalog.isResumeCatalog(addon.baseUrl, catalog.id)) "" else catalog.apiType
                             )
                         )
                     }

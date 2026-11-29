@@ -54,7 +54,7 @@ internal fun libraryServerRows(shelves: List<LibraryServerShelf>): List<LibraryS
                 row = HeroCarouselRow(
                     key = shelf.key,
                     title = shelf.title,
-                    titleSuffix = if (row.hasMore) "${items.size}+" else items.size.toString(),
+                    titleSuffix = items.size.toString(), // Plex: the loaded count, as on the See all tile
                     globalRowIndex = index,
                     items = items.asStable()
                 ),

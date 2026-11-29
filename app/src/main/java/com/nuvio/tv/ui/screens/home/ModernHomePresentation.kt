@@ -114,7 +114,9 @@ internal fun buildModernHomePresentation(
                             title = catalogRowTitle(
                                 catalogName = row.catalogName,
                                 apiType = row.apiType,
-                                showCatalogTypeSuffix = input.showCatalogTypeSuffix,
+                                // Plex: Continue watching mixes movies and shows.
+                                showCatalogTypeSuffix = input.showCatalogTypeSuffix &&
+                                    !com.nuvio.tv.data.mediaserver.ServerCatalog.isResumeCatalog(row.addonBaseUrl, row.catalogId),
                                 strTypeMovie = strTypeMovie,
                                 strTypeSeries = strTypeSeries
                             ),
