@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.nuvio.tv.core.profile.ProfileManager
+import com.nuvio.tv.data.mediaserver.ServerItemRef // Plex:
 import com.nuvio.tv.domain.model.WatchedItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -265,6 +266,11 @@ class WatchedItemsPreferences @Inject constructor(
             // something was preserved, the watermark could never get stamped.
             localItems.forEach { localItem ->
                 val key = Triple(localItem.contentId, localItem.season, localItem.episode)
+                // Plex: server-only titles never reach the account; keep them as they are (NuvioTV does the same).
+                if (ServerItemRef.isServerId(localItem.contentId)) {
+                    deduped[key] = localItem
+                    return@forEach
+                }
                 if (key !in deduped && localItem.watchedAt > lastSuccessfulPushMs) {
                     deduped[key] = localItem
                     preservedLocalItems = true

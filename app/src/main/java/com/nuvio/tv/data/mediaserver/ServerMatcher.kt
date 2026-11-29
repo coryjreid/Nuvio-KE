@@ -139,6 +139,11 @@ class ServerMatcher internal constructor(
         }
     }
 
+    // Plex: KE-only. The server's movie or show for an addon title (no episode lookup), for importing its watch
+    // state under the addon id (ServerUserStateProjection.refresh).
+    suspend fun matchTitle(connection: ServerConnection, request: MatchRequest, forceRefresh: Boolean): List<ServerItemRef> =
+        titleItemIds(connection, request, forceRefresh).map { ServerItemRef(connection.id, it) }
+
     private suspend fun titleItemIds(connection: ServerConnection, request: MatchRequest, forceRefresh: Boolean): List<String> {
         val ids = withConvertedIds(request)
         val libraries = connection.selectedLibraries(request.kind)

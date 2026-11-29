@@ -42,6 +42,9 @@ import com.nuvio.tv.ui.screens.settings.SettingsValueRow
 import com.nuvio.tv.ui.theme.NuvioPrimitives
 import com.nuvio.tv.ui.theme.NuvioTheme
 
+/** The provider name in the switch descriptions (NuvioTV passes the provider's display name). */
+private const val PLEX_NAME = "Plex"
+
 /** Row key of the first Plex row (Sign in to Plex, or the first server's switch). */
 internal const val PLEX_FIRST_ROW_KEY = "plex_first"
 
@@ -76,8 +79,9 @@ internal fun rememberPlexSettings(viewModel: PlexSettingsViewModel = hiltViewMod
 
 /**
  * The Plex section of the Integration pane: per signed-in server a switch (the server's name; off hides it
- * everywhere), Libraries (opens a checklist), Refresh libraries, Sign in again and Remove server; then Sign in
- * to Plex (Add another Plex server once one is there). Servers belong to the active Nuvio profile.
+ * everywhere), Use addon metadata, Import watch progress, Libraries (opens a checklist), Refresh libraries,
+ * Sign in again and Remove server; then Sign in to Plex (Add another Plex server once one is there). Servers
+ * belong to the active Nuvio profile.
  */
 internal fun LazyListScope.plexSettingsItems(plex: PlexSettings) {
     val connections = plex.servers.connections
@@ -90,6 +94,25 @@ internal fun LazyListScope.plexSettingsItems(plex: PlexSettings) {
                 subtitle = connection.statusText(failure),
                 checked = connection.enabled,
                 onCheckedChange = { plex.viewModel.setEnabled(connection.id, it) }
+            )
+        }
+        // Phase 4: NuvioTV's two per-server switches (MediaServerSettingsScreen.kt). Plex supports both.
+        item(key = "plex_catalog_metadata_${connection.id}") {
+            SettingsSwitchRow(
+                title = stringResource(R.string.servers_catalog_metadata),
+                subtitle = stringResource(R.string.servers_catalog_metadata_description, PLEX_NAME),
+                checked = connection.useCatalogMetadata,
+                enabled = connection.enabled,
+                onCheckedChange = { plex.viewModel.setCatalogMetadata(connection.id, it) }
+            )
+        }
+        item(key = "plex_import_watch_state_${connection.id}") {
+            SettingsSwitchRow(
+                title = stringResource(R.string.servers_import_watch_state),
+                subtitle = stringResource(R.string.servers_import_watch_state_description, PLEX_NAME),
+                checked = connection.importWatchState,
+                enabled = connection.enabled,
+                onCheckedChange = { plex.viewModel.setImportWatchState(connection.id, it) }
             )
         }
         item(key = "plex_libraries_${connection.id}") {
