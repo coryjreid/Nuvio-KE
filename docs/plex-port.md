@@ -47,7 +47,7 @@ Conflicts only appear where we added Plex hooks. Build, then `git push`.
 | 1. Sign-in | Plex under Settings > Integration, PIN sign-in | Done, merged into `feature/plex` (tested on the TV 2026-11-27) |
 | 2. Play from Plex | Plex copies in the stream list, playback reported to Plex | Done, merged into `feature/plex` (tested on the Android TV emulator 2026-11-28; real-TV test pending) |
 | 2.1 Plex playback polish | Cosmetic fixes found in Phase 2 testing (see Phase 2.1 below) | Done 2026-11-28 (emulator), branch plex/2.1-cosmetics |
-| 3. Browse libraries | Plex rows on Home, Library, Search | Not started |
+| 3. Browse libraries | Plex rows on Home, Library, Search | Done 2026-11-28 (emulator), merged into `feature/plex` |
 | 4. Watched sync | Watched state both ways | Not started |
 
 Decided 2026-11-27: sign-in comes before playback; syncing the server list through the Nuvio
@@ -69,6 +69,7 @@ Missing in KE that the server layer imports (resolved in Phase 0, see the log): 
 | 2026-11-27 | Phase 1: Plex sign-in under Settings > Integration | see below | NuvioTV `10ce212e1`, branch `plex/1-signin` |
 | 2026-11-28 | Phase 2: Plex copies in the stream list, playback, reporting | see below | NuvioTV `10ce212e1`, branch `plex/2-playback` |
 | 2026-11-28 | Phase 2.1: cosmetic fixes found in Phase 2 testing | none | branch plex/2.1-cosmetics, see "Phase 2.1" below |
+| 2026-11-28 | Phase 3: Plex libraries on Home, Library, Search, Discover; Plex-only titles | see "Phase 3" below | NuvioTV `10ce212e1`, branch `plex/3-browse` |
 
 ### Phase 0 details (2026-11-27, NuvioTV `10ce212e1`)
 
@@ -265,3 +266,69 @@ Not cosmetic, noted for later (not part of 2.1 unless Cory decides otherwise):
 - Plex titles resume only past KE's 2% threshold; Plex's own apps resume from almost any point. Consider a lower
   threshold for Plex items.
 - Audio and subtitle switching during a transcode, and the stats line (`serverPlaybackSummary`), are not ported yet.
+
+## Phase 3: browse Plex libraries (2026-11-28, NuvioTV `10ce212e1`)
+
+Each signed-in Plex server is a fake addon (`ServerCatalog.addons`, base URL `nuvio-server://<connection>`, id
+`server.<connection>`) whose catalogs are the chosen libraries, plus "Continue watching" and two search catalogs.
+Titles keep Plex ids (`srv1:<connection>:<item>`) because "use catalog metadata" stays off (Phase 1 left that
+switch out), so a Plex title opens a Plex details page and plays only from Plex.
+
+New files:
+
+- `ui/screens/ServerCatalogViewModel.kt` from NuvioTV (same path), plus what KE's grid takes: the card shape
+  setting, watched ticks, poster options and the focus prefetch.
+- `ui/screens/ServerCatalogScreen.kt` (KE-only): a copy of KE's `CatalogSeeAllScreen` fed by that view model.
+  NuvioTV passes a `serverCatalog` into its See All screen instead; KE's See All screen belongs to Search.
+- `ui/navigation/ServerCatalogDestination.kt` from NuvioTV, pointed at `ServerCatalogScreen`.
+- `ui/screens/library/LibraryServers.kt` (KE-only): the Library's Plex tab rows. Replaces NuvioTV's
+  `LibraryServersViewModel.kt` / `LibraryServerContent.kt` (its loading moved into `LibraryViewModel`).
+
+Hand edits in KE (marked `// Plex:`):
+
+- `data/repository/CatalogRepositoryImpl.kt`: a server addon's pages come from `ServerCatalog.catalog`, before
+  KE's cache tiers (NuvioTV does it in `getCatalog`; KE's is in `fetchCatalog` so the rating cap still applies).
+  `ServerCatalog` injected as `dagger.Lazy`; the three tests that build the repository pass a relaxed mock.
+- `data/repository/MetaRepositoryImpl.kt`: server ids load their details from the server (`serverMeta`, 60 s cache,
+  from NuvioTV) in `getMeta`, `getMetaFromAllAddons`, `getMetaFromPrimaryAddon`, `getCachedMeta`; a non-server id
+  opened from a server row looks itself up in the addons. `ServerCatalog` is a nullable `dagger.Lazy` so KE's
+  tests that build the repository with four arguments still compile.
+- `ui/screens/home/HomeViewModel.kt`, `HomeViewModelCatalogPipeline.kt`: installed addons + server addons (NuvioTV
+  line 133).
+- `ui/screens/addon/CatalogOrderViewModel.kt`: Plex rows can be reordered and hidden (nullable `ServerCatalog`
+  for the existing test).
+- `core/sync/HomeCatalogSyncSupport.kt` (`withLocalServerKeys`, from NuvioTV) and
+  `data/local/LayoutPreferenceDataStore.applyCatalogSettingsFromRemote`: the account never holds Plex rows (the
+  upload lists installed addons only), so a download keeps this device's order, hidden flags and titles for them.
+- `ui/screens/search/SearchViewModel.kt`, `DiscoverViewModel.kt`: `serverCatalog.searchAddons` added to the addons
+  searched and browsed (nullable for the existing tests).
+- `ui/navigation/NuvioNavHost.kt`: a Plex collection's Details route and a See All for a server addon (not from
+  Search) open `ServerCatalogDestination` (NuvioTV lines 379, 1524); Library passes `onNavigateToServerCatalog`.
+- `ui/screens/detail/MetaDetailsViewModel.kt`: `isServerItem`; no More like this, TMDB facts, episode ratings or
+  trailer lookup for a server-only title.
+- `ui/screens/library/LibraryShelves.kt`, `LibraryViewModel.kt`, `LibraryScreen.kt`: a Plex tab before History,
+  shown while a server with libraries is signed in. Its shelves are each library's first page (50 titles);
+  See all opens the whole library in `ServerCatalogScreen`. No Sort & filter grid on that tab.
+- `ui/screens/stream/StreamScreenViewModel.kt`, `core/player/PlayerRuntimeControllerStreams.kt` (three places),
+  `PlayerRuntimeControllerServer.installedAddonsFor`: no addons listed for a server-only title (the stream
+  repository already skipped them in Phase 2).
+- `data/repository/SubtitleRepositoryImpl.kt`, `data/trailer/TrailerService.kt`: nothing for server ids.
+- `core/sync/LibrarySyncService.kt`, `domain/model/LibrarySyncReducer.kt`, `WatchProgressSyncService.kt`,
+  `WatchedItemsSyncService.kt`: server ids are never pushed to the Nuvio account, and a library download keeps
+  local server titles (NuvioTV's filters). The pull-side keeps for progress and watched marks
+  (`WatchProgressPreferences`, `WatchedItemsPreferences` in NuvioTV) are left for Phase 4.
+
+Strings: 6 more in `strings_plex.xml`.
+
+Fixes after the first emulator test (2026-11-28):
+
+- Settings > Content & Discovery: the "Home catalog order" row counts Plex rows too, like the screen it opens
+  (`ContentDiscoveryViewModel`). With Plex rows and no addon rows the entry now shows as well.
+- The Plex "Continue watching" row has no " - Movie" suffix on Home or on the catalog order screen
+  (`ServerCatalog.isResumeCatalog`). The descriptor's type, and so its saved key, is unchanged.
+- Library's Plex tab: the shelf header shows the loaded count without "+", as its See all tile does.
+- Library's Plex tab: Back from a shelf's See all returns to the See all tile (`LibraryShelvesBand.saveSeeAllFocus`;
+  the tile's focus index is the row's item count).
+
+Not ported: NuvioTV's `AmbientSlideLoader` (KE has no ambient screen), "use catalog metadata" switch (titles
+stay Plex-only; could come later), `preferredNames` autoplay (comes with that switch).

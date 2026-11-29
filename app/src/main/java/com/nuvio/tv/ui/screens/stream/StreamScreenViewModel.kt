@@ -610,7 +610,13 @@ class StreamScreenViewModel @Inject constructor(
 
             val addonsSplitT0 = SystemClock.elapsedRealtime()
             // Not first(): a cold launch straight into Stream reads the empty StateFlow seed (Spec 84 A7).
-            val installedAddons = awaitInstalledAddons(addonRepository.getInstalledAddons())
+            // Plex: a server-only title (id "srv1:...") is never asked of the addons (StreamRepositoryImpl
+            // skips them), so no addon is listed for it either.
+            val installedAddons = if (com.nuvio.tv.data.mediaserver.ServerItemRef.isServerId(videoId)) {
+                emptyList()
+            } else {
+                awaitInstalledAddons(addonRepository.getInstalledAddons())
+            }
             android.util.Log.i(
                 TAG,
                 "LOAD_SPLIT installedAddons=${SystemClock.elapsedRealtime() - addonsSplitT0}ms " +

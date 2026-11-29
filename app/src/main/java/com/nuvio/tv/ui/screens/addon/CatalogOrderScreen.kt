@@ -194,7 +194,12 @@ private fun CatalogOrderRow(
     ) { focusWithin ->
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = stringResource(R.string.catalog_order_row_title, item.catalogName, item.typeLabel.toDisplayTypeLabel()),
+                // Plex: Continue watching has no type.
+                text = if (item.typeLabel.isEmpty()) {
+                    item.catalogName
+                } else {
+                    stringResource(R.string.catalog_order_row_title, item.catalogName, item.typeLabel.toDisplayTypeLabel())
+                },
                 style = NuvioTheme.textStyles.button,
                 color = NuvioPrimitives.white,
                 maxLines = 1,

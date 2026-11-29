@@ -23,6 +23,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.addJsonObject
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.nuvio.tv.data.mediaserver.ServerItemRef // Plex:
 
 private const val TAG = "WatchProgressSyncService"
 private const val WATCH_PROGRESS_DELTA_PAGE_SIZE = 900
@@ -91,7 +92,7 @@ class WatchProgressSyncService @Inject constructor(
         try {
             val distinctKeys = keys
                 .map { it.trim() }
-                .filter { it.isNotEmpty() }
+                .filter { it.isNotEmpty() && !ServerItemRef.isServerId(it) } // Plex: never on the account
                 .distinct()
             if (distinctKeys.isEmpty()) {
                 return@withContext Result.success(Unit)
@@ -149,7 +150,8 @@ class WatchProgressSyncService @Inject constructor(
         profileId: Int
     ): Result<Unit> {
         val entries = canonicalizeForRemote(rawEntries).filterValues { progress ->
-            !(progress.position <= 1L && progress.duration <= 1L && progress.duration > 0L)
+            !(progress.position <= 1L && progress.duration <= 1L && progress.duration > 0L) &&
+                !ServerItemRef.isServerId(progress.contentId) // Plex: server-only titles stay on this device
         }
         Log.d(TAG, "pushToRemote: ${rawEntries.size} local entries, ${entries.size} canonical entries to push for profile $profileId")
         if (BuildConfig.DEBUG) {
@@ -214,6 +216,7 @@ class WatchProgressSyncService @Inject constructor(
     }.also { pushHealth.record(SyncDomain.WATCH_PROGRESS, profileId, it) }
 
     private suspend fun sendSingle(key: String, progress: WatchProgress, profileId: Int): Result<Unit> {
+        if (ServerItemRef.isServerId(progress.contentId)) return Result.success(Unit) // Plex:
         val params = buildJsonObject {
             put("p_entries", buildJsonArray {
                 addJsonObject {

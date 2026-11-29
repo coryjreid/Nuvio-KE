@@ -13,6 +13,8 @@ import com.nuvio.tv.core.sync.SyncHomeCatalogPayload
 import com.nuvio.tv.core.sync.buildHomeCatalogSyncPayload
 import com.nuvio.tv.core.sync.homeCatalogKey
 import com.nuvio.tv.core.sync.homeCollectionKey
+import com.nuvio.tv.core.sync.withLocalServerKeys // Plex:
+import com.nuvio.tv.data.mediaserver.ServerCatalog // Plex:
 import com.nuvio.tv.domain.model.Addon
 import com.nuvio.tv.domain.model.Collection
 import com.nuvio.tv.domain.model.ContinueWatchingCardStyle
@@ -561,6 +563,12 @@ class LayoutPreferenceDataStore @Inject constructor(
 
         val target = catalogWriteStore(profileId) ?: return
         target.edit { prefs ->
+            // Plex: server rows are never uploaded (they belong to this device's sign-in), so
+            // keep this device's order, hidden flags and titles for them (NuvioTV does the same).
+            val local = readHomeCatalogSettingsState(prefs)
+            val orderKeys = orderKeys.withLocalServerKeys(local.orderKeys)
+            val disabledKeys = disabledKeys + local.disabledKeys.filter(ServerCatalog::isServerKey)
+            val titles = titles + local.customTitles.filterKeys(ServerCatalog::isServerKey)
             prefs[hideUnreleasedContentKey] = payload.hideUnreleasedContent
             if (orderKeys.isNotEmpty()) {
                 prefs[homeCatalogOrderKeysKey] = encodeStringList(orderKeys)

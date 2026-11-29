@@ -390,6 +390,12 @@ internal class LibraryShelvesBand(
         viewModel.openDetail(id, type, addonBaseUrl, entry?.background, onNavigateToDetailState.value)
     }
 
+    // Plex: a Plex shelf's See all opens another screen; Back restores the tile (focus index = the row's item count).
+    fun saveSeeAllFocus(rowKey: String) {
+        val tileIndex = rowOf(rowKey)?.row?.items?.list?.size ?: return
+        viewModel.saveFocus(rowKey, tileIndex, rowListStates.mapValues { it.value.firstVisibleItemIndex })
+    }
+
     val onCardLongPress: (MetaPreview, String) -> Unit = viewModel::showPosterOptions
 }
 

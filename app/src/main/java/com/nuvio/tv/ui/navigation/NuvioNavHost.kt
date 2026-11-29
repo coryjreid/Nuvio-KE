@@ -26,6 +26,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.navArgument
 import com.nuvio.tv.ui.screens.CatalogSeeAllScreen
+import com.nuvio.tv.data.mediaserver.ServerCatalog // Plex:
 import com.nuvio.tv.ui.screens.detail.DetailPlayHandler
 import com.nuvio.tv.ui.screens.detail.MetaDetailsScreen
 import com.nuvio.tv.ui.screens.home.HomeScreen
@@ -186,6 +187,11 @@ fun NuvioNavHost(
             )
         ) { backStackEntry ->
             val detailArgs = backStackEntry.arguments
+            // Plex: a Plex collection opens as a grid of its titles, not as a Details page.
+            if (ServerCatalog.isCollection(detailArgs?.getString("itemId"), detailArgs?.getString("itemType"))) {
+                ServerCatalogDestination(navController, backStackEntry)
+                return@composable
+            }
             val savedState = backStackEntry.savedStateHandle
             val returnToHomeOnBack = detailArgs
                 ?.getString("returnToHomeOnBack")
@@ -768,6 +774,10 @@ fun NuvioNavHost(
                             heroBackdropUrl = heroBackdrop
                         )
                     )
+                },
+                // Plex: a Plex shelf's See all.
+                onNavigateToServerCatalog = { catalogId, addonId, type ->
+                    navController.navigate(Screen.CatalogSeeAll.createRoute(catalogId, addonId, type))
                 }
             )
         }
@@ -892,6 +902,11 @@ fun NuvioNavHost(
             val addonId = backStackEntry.arguments?.getString("addonId") ?: ""
             val type = backStackEntry.arguments?.getString("type") ?: ""
             val fromSearch = backStackEntry.arguments?.getBoolean("fromSearch") ?: false
+            // Plex: See all on a Plex shelf (Library's Plex tab) opens the whole Plex library.
+            if (ServerCatalog.isServerAddonId(addonId) && !fromSearch) {
+                ServerCatalogDestination(navController, backStackEntry)
+                return@composable
+            }
 
             // When coming from search, get the SearchViewModel from the Search back stack entry
             // so we share the same data (existing results + pagination)

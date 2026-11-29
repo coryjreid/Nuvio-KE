@@ -242,7 +242,7 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean) {
     sourceStreamsJob = newScope.launch {
         // Spec 51: the limit is held before any result derives (and before failover can walk them).
         awaitLimitInputs()
-        val installedAddons = addonRepository.getInstalledAddons().first().enabledAddons()
+        val installedAddons = installedAddonsFor(vid) // Plex: none for a server-only title
         val installedAddonOrder = installedAddons.map { it.displayName }
 
         // On resume, skip chip reset — keep existing chip statuses
@@ -1086,7 +1086,7 @@ internal fun PlayerRuntimeController.loadStreamsForEpisode(video: Video, forceRe
 
         // Spec 51: the limit is held before any result derives.
         awaitLimitInputs()
-        val installedAddons = addonRepository.getInstalledAddons().first().enabledAddons()
+        val installedAddons = installedAddonsFor(video.id) // Plex: none for a server-only title
         val installedAddonOrder = installedAddons.map { it.displayName }
 
         // Initialize episode source chips with LOADING status
@@ -1619,7 +1619,7 @@ private suspend fun PlayerRuntimeController.pickEpisodeStream(
         return@coroutineScope EpisodeStreamPick.Picker(forceRefresh = true)
     }
 
-    val installedAddons = addonRepository.getInstalledAddons().first().enabledAddons()
+    val installedAddons = installedAddonsFor(target.id) // Plex: none for a server-only title
     val installedAddonOrder = installedAddons.map { it.displayName }
     // Spec 51 P5: the press never picks a stream the limit hides: the set over the candidates it
     // ranks, with the target's own runtime and the binge exemption the lookahead uses (one helper).

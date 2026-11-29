@@ -149,9 +149,13 @@ class LibrarySyncService @Inject constructor(
     ): Pair<Int, Int> {
         if (!state.hasPendingMutations) return 0 to 0
 
+        // Plex: a server-only title (id "srv1:...") belongs to this device's Plex sign-in; never upload it.
         val upsertItems = LibrarySyncReducer.pendingUpsertItems(state)
+            .filterNot { com.nuvio.tv.data.mediaserver.ServerItemRef.isServerId(it.id) }
+        val deleteKeys = state.pendingDeleteKeys
+            .filterNot { com.nuvio.tv.data.mediaserver.ServerItemRef.isServerId(it.contentId) }
         remoteDataSource.pushItems(profileId, upsertItems)
-        remoteDataSource.deleteItems(profileId, state.pendingDeleteKeys)
+        remoteDataSource.deleteItems(profileId, deleteKeys)
         val acknowledged = localStore.acknowledgePush(
             profileId = profileId,
             expectedMutationRevision = state.mutationRevision
@@ -159,7 +163,7 @@ class LibrarySyncService @Inject constructor(
         if (!acknowledged) {
             Log.d(TAG, "Library mutations changed during push for profile $profileId")
         }
-        return upsertItems.size to state.pendingDeleteKeys.size
+        return upsertItems.size to deleteKeys.size
     }
 
     private companion object {
