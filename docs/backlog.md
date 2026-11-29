@@ -20,6 +20,9 @@ Status values: **Open** (not planned yet), **Planned**, **In progress**, **Done*
 | 5 | "Next up" picks the furthest watched episode, not the paused one | Small to medium | Open (question below) |
 | 6 | Take the newest upstream KE release (1.3.0) | Medium | Done (2026-11-28) |
 | 7 | Titles that are not in Plex | - | Moved to F1 (Seerr) |
+| 8 | QR code for setting up the Nuvio account does not work | Small | Planned (decision to revisit later) |
+| 9 | Plex library titles missing from Library > All | Medium | Planned (all questions decided) |
+| 10 | "See all" shows the row's count, not the total | Small | Planned (all questions decided) |
 
 ## 1. Live Plex updates and Plex read logging
 
@@ -106,11 +109,71 @@ cannot decode (10-bit HEVC) failed when Plex's conversion was HEVC too; fixed by
 Moved into feature F1: a title Nuvio shows that is not in Plex gets a **Request** button that requests it in Seerr.
 Until F1 is built, the current "no streams" error for those titles stays as it is.
 
+## 8. QR code for setting up the Nuvio account does not work
+
+The QR code shown for setting up the Nuvio account does not work and needs fixing (Cory, 2026-11-29).
+
+**What happens:** the screen shows "QR unavailable. Refresh to retry." and "An unexpected error occurred". Logcat:
+
+```
+QR_LOGIN[1] startTvLoginSession failed elapsedMs=2 error=IllegalArgumentException:
+Expected URL scheme 'http' or 'https' but no scheme was found for /rest/...
+  at com.nuvio.tv.core.auth.AuthManager.executeSupabaseJsonRequestAttempt(AuthManager.kt:592)
+  at com.nuvio.tv.core.auth.AuthManager.startTvLoginSessionRpc(AuthManager.kt:460)
+  at com.nuvio.tv.ui.screens.account.AccountViewModel.startQrSession(AccountViewModel.kt:214)
+```
+
+**Likely cause:** the Nuvio account server's address is empty in our build, so the app asks for `/rest/...` with no
+server in front of it. Nuvio accounts run on Supabase, and `app/build.gradle.kts` reads the address and key from
+`NUVIO_SUPABASE_URL`, `NUVIO_SUPABASE_ANON_KEY` and `NUVIO_SUPABASE_FALLBACK_URL` in `local.properties` (or the dev
+properties file). Cory's `local.properties` has none of these, so they build as empty strings. Official Nuvio builds
+have them filled in.
+
+**Decided (Cory, 2026-11-29):**
+
+- **Do not use the official Nuvio account server.** The repo's `local.example.properties` gives its address
+  (`https://api.nuvio.tv`) but only a placeholder for its key, which upstream does not publish.
+- **Hide the QR code sign-in unless a custom account server is set.** With no server address, the QR option does not
+  appear, so the user never sees "QR unavailable" or "An unexpected error occurred".
+- **Revisit later.** This is a for-now decision. Cory wants to come back to it (official server or our own, and how
+  accounts should work in this app) before it is treated as final.
+
+**Open questions:**
+
+- Where a custom server is set: in `local.properties` when building (works today, Claude's assumption), or as a
+  setting inside the app.
+- Whether the other Nuvio account features that need the same server (email sign-in, sync, account profiles) should
+  also be hidden when no server is set.
+
+## 9. Plex library titles missing from Library > All
+
+Nuvio's **Library** tab has an **All** sub-tab. Titles from the Plex libraries should appear there, and today they
+do not (Cory, 2026-11-29). Phase 3 gave Plex its own tab in Library; **All** should include those titles too.
+
+**Decided (Cory, 2026-11-29):**
+
+- **Show each title once**, even when it is both in Nuvio's library and in Plex.
+- **Include every Plex library** on the server.
+- **Show which Plex library a title comes from** with a tag or another small indicator on its tile. Keep it subtle:
+  the grid must stay easy to read and enjoy, not cluttered.
+
+## 10. "See all" shows the row's count, not the total
+
+The **See all** item at the end of a movie or TV row should show the **total** number of titles, not the number in
+the row. For example, the Plex movie library has more than 50 movies, but See all says "50" (Cory, 2026-11-29).
+This matters more once F2 makes rows shorter (default 15).
+
+**Decided (Cory, 2026-11-29):** show the true total where it is known (Plex reports a library's total size). Where
+the total isn't known (addon catalogs usually don't report one), See all shows **no number**.
+
 # Part 2: New features
 
 | # | Feature | Size | Status |
 | --- | --- | --- | --- |
 | F1 | Seerr: request movies and shows from inside the app | Large | Planned (all questions decided) |
+| F2 | Setting for how many titles a row shows before "View all" | Small | Planned (all questions decided) |
+| F3 | Sort and filter options on "View all" screens | Medium | Planned (all questions decided) |
+| F4 | More score sources on the details page (IMDb, Rotten Tomatoes and others) | Medium | Planned (all questions decided) |
 
 ## F1. Seerr integration: request movies and shows
 
@@ -139,6 +202,9 @@ signed-in user).
   If either one has it, no Request button is shown.
 - **A profile not signed in to Seerr sees no Request button.**
 - **When a request needs approval or hits the user's limit**, show Seerr's message as it is.
+- **A new Requests page** is part of this feature (Cory, 2026-11-29). It shows active requests from Seerr. The layout
+  and anything beyond the basics will be worked out later. Still to decide: whether it shows only this profile's
+  requests or everyone's, and where the page is opened from.
 
 **What it could look like (to design together):**
 
@@ -147,6 +213,59 @@ signed-in user).
 - **Details page:** on titles that are not in Plex, a **Request** button showing Seerr's status (not requested,
   requested, approved, downloading, available). For shows, pick which seasons to request.
 - **Search results:** the same Request action on results that are not in Plex.
-- **"My requests" view:** this profile's requests and their status.
+- **Requests page:** a new page that shows active requests from Seerr (decided by Cory, 2026-11-29; see above).
 - **When it lands:** once Plex has the title, the details page plays it from Plex (Phase 2 playback), so the
   live-updates work (item 1) helps here.
+
+## F2. Setting for how many titles a row shows before "View all"
+
+**Goal.** Today a row of movies or shows holds 50 titles before its **View all** item, which is too much scrolling.
+Make that number a setting.
+
+**Decided (Cory, 2026-11-29):**
+
+- The number of titles a row shows before **View all** becomes a configurable setting instead of a fixed 50.
+- **Choices:** 10, 15, 20, 25 and 50. **Default: 15.**
+- **One setting for the whole app**, not per profile, because not every profile can open Settings.
+- **Which rows:** change the limit where it is set today. If one shared piece of code caps every row at 50 and then
+  adds **View all**, the setting replaces that cap and covers every row that uses it. Check how this is built when
+  the work starts, and raise any row that sets its own limit separately.
+- **Where:** Settings > **Layout**.
+
+## F3. Sort and filter options on "View all" screens
+
+**Goal.** The **View all** screen for a row of movies or shows has no sort or filter options, which makes a long list
+nearly impossible to get around (Cory, 2026-11-29). Add sort and filter options there.
+
+**Decided (Cory, 2026-11-29):**
+
+- **Sorts:** title # to Z, title Z to #, and release year.
+- **Filters:** genre, release year, watched or unwatched, and available or unavailable (in Plex or not).
+- **Jump to letter:** yes, add one.
+- **Reuse what exists, don't reinvent it.** Other screens probably already have sort, filter or jump-to-letter
+  controls. When the work starts, look at those screens and reuse their controls and code, so the View all screens
+  look and behave the same as the rest of the app. Where an option can't work on a screen (for example an addon
+  catalog that can't be filtered by a value), raise it with Cory instead of inventing a new pattern.
+- **Remember the choice per row.** Each row keeps its own sort and filter. Opening a title's details and pressing
+  Back must return to the same sort, filter and position in the list, never a reset view.
+  This lasts only while the app is running; after the app is closed and reopened, rows start with the default view.
+
+## F4. More score sources on the details page
+
+**Goal.** Show scores from more sources on a title's details page, such as IMDb and Rotten Tomatoes (Cory,
+2026-11-29).
+
+**Related:**
+
+- Item 2 (the Plex score shown as "IMDb" with odd values) touches the same score display, so plan the two together.
+- The IMDb rating sources are switched off in Cory's builds because `local.properties` lacks their addresses
+  (`IMDB_RATINGS_API_BASE_URL`, `IMDB_TAPFRAME_API_BASE_URL`; see item 8). The code also has MDBList support,
+  which may already cover several sources. Check what exists before adding anything new.
+
+**Decided (Cory, 2026-11-29):**
+
+- **Sources:** the standard ones: IMDb, Rotten Tomatoes (critics and audience) and TMDB.
+- **A free API key from a ratings service (for example MDBList) is fine.**
+- **Also offer Metacritic and Letterboxd.**
+- **Show up to 5 scores at once by default, and make that number configurable.**
+- **Where:** Settings > **Layout** (same place as F2).
