@@ -131,7 +131,8 @@ class ServerUserStateProjection @Inject constructor(
             profileId,
             meta.id,
             played = played.mapTo(HashSet()) { it.memoryKey(isSeries) },
-            unplayed = unplayed.mapTo(HashSet()) { it.memoryKey(isSeries) }
+            // A rewatch in progress (unplayed with a position) keeps what Plex reported before.
+            unplayed = unplayed.filter { it.positionMs == 0L }.mapTo(HashSet()) { it.memoryKey(isSeries) }
         )
     }
 
