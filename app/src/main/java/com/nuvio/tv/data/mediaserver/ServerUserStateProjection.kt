@@ -22,15 +22,17 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
- * Copies a server title's watched marks and in-progress positions into this profile's local history each
- * time its details load (a Plex details page opening), when the connection's "Import watch progress" switch
- * is on. It writes local storage only: nothing is pushed back to the server or to the Nuvio account, so an
- * import can't start a sync loop.
+ * Copies a server title's watched marks and in-progress positions into this profile's local history, when the
+ * connection's "Import watch progress" switch is on: each time a Plex title's details load, and (KE-only,
+ * [refresh]) each time any details page opens, including addon titles found on a server with "Use addon
+ * metadata" on. It writes local storage only: nothing is pushed back to the server, so an import can't start a
+ * sync loop.
  */
 @Singleton
 class ServerUserStateProjection @Inject constructor(
     private val catalog: ServerCatalog,
     private val repository: ServerRepository,
+    private val matcher: ServerMatcher,
     private val watchProgressPreferences: WatchProgressPreferences,
     private val watchedItemsPreferences: WatchedItemsPreferences,
     private val profileManager: ProfileManager
@@ -55,16 +57,82 @@ class ServerUserStateProjection @Inject constructor(
         val meta = details.meta
         val ref = ServerItemRef.parse(meta.id) ?: return
         val connection = repository.connection(ref.connectionId)?.takeIf { it.importWatchState } ?: return
+        applyStates(meta, details.userStates, ServerCatalog.baseUrl(connection.id), allowUnmark = true) { it.videoId }
+    }
+
+    /**
+     * Plex: KE-only. Called once each time a details page opens. A Plex title is read from the server again (the
+     * page itself may come from a 60-second cache, which would skip the import). An addon title is looked up on
+     * every server with both "Use addon metadata" and "Import watch progress" on, and the match's state is
+     * imported under the addon id. For addon titles only marks and newer progress are added: an unwatched Plex
+     * item never clears a mark that may come from addon viewing or the Nuvio account.
+     */
+    suspend fun refresh(meta: Meta) {
+        try {
+            val ref = ServerItemRef.parse(meta.id)
+            if (ref != null) {
+                repository.connection(ref.connectionId)?.takeIf { it.enabled && it.importWatchState } ?: return
+                apply(repository.call(ref.connectionId) { provider, session -> provider.details(session, ref.itemId) })
+                return
+            }
+            refreshCatalogTitle(meta)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w(TAG, "Refreshing server state for ${meta.id} failed", error)
+        }
+    }
+
+    private suspend fun refreshCatalogTitle(meta: Meta) {
+        val isSeries = meta.type == ContentType.SERIES
+        val kind = when (meta.type) {
+            ContentType.SERIES -> ServerMediaKind.SERIES
+            ContentType.MOVIE -> ServerMediaKind.MOVIE
+            else -> return
+        }
+        val connections = repository.enabledConnections()
+            .filter { it.importWatchState && it.useCatalogMetadata && matcher.supports(it, kind) }
+        if (connections.isEmpty()) return
+        val request = (if (isSeries) matcher.request(meta.apiType, meta.id, 0, 0) else matcher.request(meta.apiType, meta.id, null, null))
+            ?.copy(season = null, episode = null)
+            ?: return
+        val episodeVideoIds = meta.videos
+            .filter { it.season != null && it.episode != null }
+            .associate { (it.season!! to it.episode!!) to it.id }
+        connections.forEach { connection ->
+            matcher.matchTitle(connection, request, forceRefresh = false).forEach { ref ->
+                val details = repository.call(connection.id) { provider, session -> provider.details(session, ref.itemId) }
+                applyStates(meta, details.userStates, addonBaseUrl = null, allowUnmark = false) { state ->
+                    if (!isSeries) {
+                        meta.id
+                    } else {
+                        val season = state.season ?: 0
+                        val episode = state.episode ?: 0
+                        episodeVideoIds[season to episode] ?: "${meta.id}:$season:$episode"
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun applyStates(
+        meta: Meta,
+        userStates: List<ServerUserState>,
+        addonBaseUrl: String?,
+        allowUnmark: Boolean,
+        videoIdFor: (ServerUserState) -> String
+    ) {
         val isSeries = meta.type == ContentType.SERIES
         val profileId = profileManager.activeProfileId.value
 
-        val progress = details.userStates
+        val progress = userStates
             .filter { !it.played && it.positionMs > 0L && it.durationMs > 0L && it.lastPlayedEpochMs != null }
-            .map { it.toProgress(meta, isSeries, ServerCatalog.baseUrl(connection.id)) }
+            .filter { !isSeries || (it.season != null && it.episode != null) }
+            .map { it.toProgress(meta, isSeries, addonBaseUrl, videoIdFor(it)) }
             .filter { isNewer(it, isSeries, profileId) }
         watchProgressPreferences.saveProgressBatch(progress, profileId = profileId)
 
-        val states = details.userStates.filter { !isSeries || (it.season != null && it.episode != null) }
+        val states = userStates.filter { !isSeries || (it.season != null && it.episode != null) }
         val localItems = watchedItemsPreferences.getAllItems(profileId).filter { it.contentId == meta.id }
         val watchedEpisodes = if (isSeries) {
             localItems.mapNotNullTo(HashSet()) { item -> item.season?.let { s -> item.episode?.let { e -> s to e } } }
@@ -80,7 +148,7 @@ class ServerUserStateProjection @Inject constructor(
             played.filterNot { it.isWatchedLocally() }.map { it.toWatchedItem(meta, isSeries) },
             profileId
         )
-        val unwatched = unplayed.filter { it.isWatchedLocally() }
+        val unwatched = if (allowUnmark) unplayed.filter { it.isWatchedLocally() } else emptyList()
         if (isSeries) {
             watchedItemsPreferences.unmarkAsWatchedBatch(meta.id, unwatched.map { it.season!! to it.episode!! }, profileId)
         } else if (unwatched.isNotEmpty()) {
@@ -88,7 +156,7 @@ class ServerUserStateProjection @Inject constructor(
         }
         val marked = played.count { !it.isWatchedLocally() }
         if (progress.isNotEmpty() || marked > 0 || unwatched.isNotEmpty()) {
-            Log.i(TAG, "Imported ${progress.size} in progress, $marked watched, ${unwatched.size} unwatched")
+            Log.i(TAG, "Imported ${progress.size} in progress, $marked watched, ${unwatched.size} unwatched for ${meta.id}")
         }
     }
 
@@ -101,7 +169,7 @@ class ServerUserStateProjection @Inject constructor(
         return existing == null || existing.lastWatched < progress.lastWatched
     }
 
-    private fun ServerUserState.toProgress(meta: Meta, isSeries: Boolean, addonBaseUrl: String) = WatchProgress(
+    private fun ServerUserState.toProgress(meta: Meta, isSeries: Boolean, addonBaseUrl: String?, videoId: String) = WatchProgress(
         contentId = meta.id,
         contentType = meta.apiType,
         name = meta.name,

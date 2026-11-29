@@ -26,6 +26,7 @@ class ServerUserStateProjectionTest {
     private val projection = ServerUserStateProjection(
         catalog = mockk(relaxed = true),
         repository = server.first,
+        matcher = mockk(relaxed = true),
         watchProgressPreferences = progressPreferences,
         watchedItemsPreferences = watchedPreferences,
         profileManager = mockk { every { activeProfileId } returns MutableStateFlow(1) }

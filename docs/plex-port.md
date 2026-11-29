@@ -369,6 +369,16 @@ Hand edits in KE (marked `// Plex:`):
 - `ui/screens/settings/plex/PlexSettingsViewModel.kt`, `PlexSettingsContent.kt`: per server, **Use addon metadata**
   and **Import watch progress** switches after the server's on/off switch (NuvioTV `MediaServerSettingsScreen.kt`).
 
+Fix after the first emulator test (2026-11-28, Cory: "changes in Plex are not seen in Nuvio"), KE-only:
+
+- `ServerUserStateProjection.refresh`, called once from `MetaDetailsViewModel.applyLoadedMeta` each time a details
+  page opens. A Plex title is read from Plex again (the page may come from the 60-second details cache, which skipped
+  the import). An addon title is looked up (`ServerMatcher.matchTitle`, new) on each server with **Use addon
+  metadata** and **Import watch progress** on, and Plex's marks and newer progress are imported under the addon id.
+  For addon titles an unwatched Plex item never clears a local mark (it may come from addon viewing or the Nuvio
+  account), so unwatching in Plex shows in Nuvio only for Plex-only titles.
+- Plex changes still show when a title's details open (or the Library hero loads them), not on Home by themselves.
+
 Strings: 4 more in `strings_plex.xml` (NuvioTV's wording).
 
 Not ported: Plex-first ordering of the stream list when **Use addon metadata** is on (NuvioTV's
