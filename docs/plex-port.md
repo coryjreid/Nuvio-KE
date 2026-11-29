@@ -375,14 +375,16 @@ Fix after the first emulator test (2026-11-28, Cory: "changes in Plex are not se
   page opens. A Plex title is read from Plex again (the page may come from the 60-second details cache, which skipped
   the import). An addon title is looked up (`ServerMatcher.matchTitle`, new) on each server with **Use addon
   metadata** and **Import watch progress** on, and Plex's marks and newer progress are imported under the addon id.
-  For addon titles an unwatched Plex item never clears a local mark (it may come from addon viewing or the Nuvio
-  account), so unwatching in Plex shows in Nuvio only for Plex-only titles.
+  For addon titles an unwatched Plex item clears the local mark only when Plex reported it watched on an earlier
+  open (`ServerPlayedMemory`, new, a small SharedPreferences store per profile and title), so a mark that came from
+  addon viewing or the Nuvio account and never reached Plex is kept. When several Plex items match one title, an item
+  counts as watched if any match is. The first open after updating can't clear a mark yet: Plex has to be seen
+  "watched" once first.
 - Plex changes still show when a title's details open (or the Library hero loads them), not on Home by themselves.
 
 Strings: 4 more in `strings_plex.xml` (NuvioTV's wording).
 
 Not ported: Plex-first ordering of the stream list when **Use addon metadata** is on (NuvioTV's
 `preferredServerNames` in `StreamAutoPlaySelector.orderAddonStreams`); Plex rows sit where KE's normal source order
-puts them. Importing Plex's watch state for addon-id titles: NuvioTV doesn't either (the projection only reads
-Plex-only titles).
+puts them. (Importing Plex's watch state for addon-id titles is KE-only: NuvioTV's projection reads Plex-only titles.)
 

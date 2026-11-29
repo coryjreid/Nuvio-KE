@@ -35,7 +35,8 @@ class ServerUserStateProjection @Inject constructor(
     private val matcher: ServerMatcher,
     private val watchProgressPreferences: WatchProgressPreferences,
     private val watchedItemsPreferences: WatchedItemsPreferences,
-    private val profileManager: ProfileManager
+    private val profileManager: ProfileManager,
+    private val playedMemory: ServerPlayedMemory
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -57,15 +58,16 @@ class ServerUserStateProjection @Inject constructor(
         val meta = details.meta
         val ref = ServerItemRef.parse(meta.id) ?: return
         val connection = repository.connection(ref.connectionId)?.takeIf { it.importWatchState } ?: return
-        applyStates(meta, details.userStates, ServerCatalog.baseUrl(connection.id), allowUnmark = true) { it.videoId }
+        applyStates(meta, details.userStates, ServerCatalog.baseUrl(connection.id), canUnmark = { true }) { it.videoId }
     }
 
     /**
      * Plex: KE-only. Called once each time a details page opens. A Plex title is read from the server again (the
      * page itself may come from a 60-second cache, which would skip the import). An addon title is looked up on
      * every server with both "Use addon metadata" and "Import watch progress" on, and the match's state is
-     * imported under the addon id. For addon titles only marks and newer progress are added: an unwatched Plex
-     * item never clears a mark that may come from addon viewing or the Nuvio account.
+     * imported under the addon id. For addon titles a Plex "unwatched" clears the local mark only when Plex reported
+     * that item watched before ([ServerPlayedMemory]), so a mark from addon viewing or the Nuvio account that never
+     * reached Plex is kept. When several server items match, an item counts as watched if any of them is.
      */
     suspend fun refresh(meta: Meta) {
         try {
@@ -99,27 +101,45 @@ class ServerUserStateProjection @Inject constructor(
         val episodeVideoIds = meta.videos
             .filter { it.season != null && it.episode != null }
             .associate { (it.season!! to it.episode!!) to it.id }
-        connections.forEach { connection ->
-            matcher.matchTitle(connection, request, forceRefresh = false).forEach { ref ->
-                val details = repository.call(connection.id) { provider, session -> provider.details(session, ref.itemId) }
-                applyStates(meta, details.userStates, addonBaseUrl = null, allowUnmark = false) { state ->
-                    if (!isSeries) {
-                        meta.id
-                    } else {
-                        val season = state.season ?: 0
-                        val episode = state.episode ?: 0
-                        episodeVideoIds[season to episode] ?: "${meta.id}:$season:$episode"
-                    }
-                }
+        val matched = connections.flatMap { connection ->
+            matcher.matchTitle(connection, request, forceRefresh = false).flatMap { ref ->
+                repository.call(connection.id) { provider, session -> provider.details(session, ref.itemId) }.userStates
             }
         }
+        if (matched.isEmpty()) return
+        // One state per movie or episode: watched if any match is watched, else the most recently played one.
+        val states = matched
+            .filter { !isSeries || (it.season != null && it.episode != null) }
+            .groupBy { it.memoryKey(isSeries) }
+            .values
+            .map { group -> group.firstOrNull { it.played } ?: group.maxBy { it.lastPlayedEpochMs ?: 0L } }
+        val profileId = profileManager.activeProfileId.value
+        val playedBefore = playedMemory.played(profileId, meta.id)
+        applyStates(meta, states, addonBaseUrl = null, canUnmark = { it.memoryKey(isSeries) in playedBefore }) { state ->
+            if (!isSeries) {
+                meta.id
+            } else {
+                val season = state.season ?: 0
+                val episode = state.episode ?: 0
+                episodeVideoIds[season to episode] ?: "${meta.id}:$season:$episode"
+            }
+        }
+        val (played, unplayed) = states.partition { it.played }
+        playedMemory.update(
+            profileId,
+            meta.id,
+            played = played.mapTo(HashSet()) { it.memoryKey(isSeries) },
+            unplayed = unplayed.mapTo(HashSet()) { it.memoryKey(isSeries) }
+        )
     }
+
+    private fun ServerUserState.memoryKey(isSeries: Boolean) = if (isSeries) "$season:$episode" else "movie"
 
     private suspend fun applyStates(
         meta: Meta,
         userStates: List<ServerUserState>,
         addonBaseUrl: String?,
-        allowUnmark: Boolean,
+        canUnmark: (ServerUserState) -> Boolean,
         videoIdFor: (ServerUserState) -> String
     ) {
         val isSeries = meta.type == ContentType.SERIES
@@ -148,7 +168,7 @@ class ServerUserStateProjection @Inject constructor(
             played.filterNot { it.isWatchedLocally() }.map { it.toWatchedItem(meta, isSeries) },
             profileId
         )
-        val unwatched = if (allowUnmark) unplayed.filter { it.isWatchedLocally() } else emptyList()
+        val unwatched = unplayed.filter { it.isWatchedLocally() && canUnmark(it) }
         if (isSeries) {
             watchedItemsPreferences.unmarkAsWatchedBatch(meta.id, unwatched.map { it.season!! to it.episode!! }, profileId)
         } else if (unwatched.isNotEmpty()) {

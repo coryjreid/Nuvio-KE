@@ -29,7 +29,8 @@ class ServerUserStateProjectionTest {
         matcher = mockk(relaxed = true),
         watchProgressPreferences = progressPreferences,
         watchedItemsPreferences = watchedPreferences,
-        profileManager = mockk { every { activeProfileId } returns MutableStateFlow(1) }
+        profileManager = mockk { every { activeProfileId } returns MutableStateFlow(1) },
+        playedMemory = mockk(relaxed = true)
     )
 
     private val seriesId = ServerItemRef(connection.id, FakeServerProvider.SHOW_ID).encode()
